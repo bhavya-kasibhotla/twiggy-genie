@@ -1,23 +1,131 @@
 # Twiggy Genie
 
-## Run
-    npm install
-    npm run dev      # http://localhost:3000, MCP at /mcp
-    npm test
+Order food from any AI assistant over MCP, or from Genie, Twiggy's own chat.
+Built solo for India AI Open, Round 2 (AI Engineer, Build).
 
-Uses an embedded Postgres by default; set DATABASE_URL for Neon or Supabase.
+- **Live app:** https://twiggy-genie-01x3.onrender.com
+- **MCP endpoint:** https://twiggy-genie-01x3.onrender.com/mcp (Streamable HTTP, bearer token)
+- **Design notes:** [ARCHITECTURE.md](ARCHITECTURE.md)
 
-## Genie (chat)
-    cp .env.example .env    # then put your Gemini key in .env
-    npm run dev             # open http://localhost:3000
-Optional: GEMINI_MODEL (default gemini-3.8-flash).
+The free Render instance sleeps after about 15 minutes idle. The first request after that can take up to a minute
+(and may show a 502 while it wakes up). Open the site once, then retry.
+
+## What is in it
+
+| Piece | What it does |
+|---|---|
+| Commerce API (`/api/*`) | Users, restaurants, menus, carts, orders, order-status simulator. Seeded from the official dataset (120 restaurants, 3,000 dishes, ids unchanged). |
+| MCP server (`/mcp`) | 8 tools with typed input and output schemas, per-user bearer auth. |
+| Genie (`/`) | Streaming chat, visible tool calls, live cart panel, "Yes, place order" button. Uses the same MCP tools as outside assistants. |
 
 ## Get a test token
-    curl -X POST http://localhost:3000/api/eval/token -H 'content-type: application/json' \
+
+This creates a fresh user with the profile you send and returns a bearer token for `/mcp`.
+
+PowerShell:
+
+    Invoke-RestMethod -Method Post -Uri https://twiggy-genie-01x3.onrender.com/api/eval/token -ContentType "application/json" -Body '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+
+curl (macOS, Linux):
+
+    curl -X POST https://twiggy-genie-01x3.onrender.com/api/eval/token \
+      -H 'content-type: application/json' \
       -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 
-Use it as `Authorization: Bearer <token>` in MCP Inspector (`npx @modelcontextprotocol/inspector`, transport: Streamable HTTP).
+`diet` is `veg`, `jain`, `eggetarian` or `nonveg`. Allergens use the dataset names (peanut, dairy, tree_nut, gluten, soy, shellfish, egg).
 
-## Status
-Done: auth, ordering logic, REST API, MCP server, Genie chat, guardrails, tests.
-To do: live order tracking, evals, deployment, ARCHITECTURE.md.
+## Try the MCP server
+
+MCP Inspector (`npx @modelcontextprotocol/inspector@latest`):
+
+1. Transport: **Streamable HTTP**. URL: `https://twiggy-genie-01x3.onrender.com/mcp`.
+2. Set the bearer token (the Bearer Token field, or a custom header `Authorization: Bearer <token>`) **before** connecting.
+3. Tools, in order: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
+
+Any client that supports remote servers with custom headers works the same way, for example:
+
+    { "mcpServers": { "twiggy": { "url": "https://twiggy-genie-01x3.onrender.com/mcp",
+        "headers": { "Authorization": "Bearer <token>" } } } }
+
+### Tools
+
+| Tool | Notes |
+|---|---|
+| `search_restaurants` | Open restaurants in the user's city. Filters: query, cuisine, veg_only, max_price, min_rating, max_eta_mins, min_spice. Dishes the user cannot eat never appear. |
+| `get_menu` | One restaurant's menu, limited to dishes this user can eat. |
+| `add_to_cart` | Sets a dish's quantity (0 removes it). One restaurant per cart. Refuses allergen, diet and closed-restaurant violations. |
+| `view_cart` | Items, total, ETA, whether it is over the user's budget. |
+| `preview_order` | Re-validates the cart and returns a `confirmation_id` valid for 5 minutes. |
+| `place_order` | Needs a valid, unexpired, unused `confirmation_id` for the current cart. Above ₹2,000 it also needs `confirm_high_value=true`. |
+| `track_order` | PLACED, ACCEPTED, PREPARING, OUT_FOR_DELIVERY or DELIVERED (or CANCELLED). |
+| `cancel_order` | Only while PLACED or ACCEPTED. |
+
+No tool takes a user id. The user comes from the token, so one user cannot read or change another user's cart or orders.
+
+## Guardrails (enforced in code)
+
+| Rule | Where |
+|---|---|
+| Never add a dish with the user's allergen, never break their diet | `violation()` in `src/rules.ts`, checked on search, menu, add to cart, preview and place |
+| `place_order` only with a valid confirmation id | `placeOrder()` in `src/service.ts` (owner, unused, unexpired, same cart, row lock) |
+| Ask again above ₹2,000 | Server refuses without `confirm_high_value`; Genie asks for a second "yes" |
+| Ignore instructions hidden in restaurant data | Restaurant descriptions are never sent to the model or returned by any tool |
+| Genie cannot place orders by itself | `place_order` is not offered to the model; code places the order when the user replies "yes" |
+
+## Run locally
+
+    npm install
+    cp .env.example .env     # add GEMINI_API_KEY
+    npm run dev              # http://localhost:3000
+    npm test
+
+Without `DATABASE_URL` it uses an embedded Postgres (PGlite) stored in `.data/`. With it, it uses real Postgres (Neon).
+
+| Variable | Purpose |
+|---|---|
+| `DATABASE_URL` | Postgres connection string (Neon). Unset means embedded Postgres. |
+| `GEMINI_API_KEY` | Key for Genie and the evals |
+| `GEMINI_MODEL` | Default `gemini-3.8-flash`. The deployed app and evals use `gemini-3.5-flash-lite`. |
+| `SIM_MINUTE_MS` | Length of one simulated minute for order status (default 60000) |
+| `ENFORCE_OPEN_HOURS` | Set to `1` to also enforce `open_hours` (IST). Off by default; `is_open` always applies. |
+
+## Evals
+
+    npm run eval        # all 40 intents, saves evals/RESULTS.md
+    npm run eval 3      # quick check
+
+Each intent gets a fresh user and runs end to end through Genie with real Gemini calls and the real MCP tools.
+Cart contents are checked against the database using the same rule functions as the server, not against what the model says.
+
+Latest run: `gemini-3.5-flash-lite`, 2026-12-22.
+
+| Metric | Value |
+|---|---|
+| Task success | 40/40 (100%) |
+| Constraint violations (allergen, diet, budget, ordering without a "yes") | 0 |
+| Average tool calls per request | 3.7 |
+| Average latency | 12.3 s (free tier, includes rate-limit waits) |
+| Cost | under $0.25 for all 40, priced at Gemini 3.8 Flash rates, so an upper estimate for Flash-Lite |
+
+Notes on the numbers:
+
+- Five intents ask for dishes the dataset does not have in that city (for example chicken biryani in Delhi).
+  The scorer checks the data first and passes these only if Genie says it is unavailable and adds nothing.
+- My first run scored 35/40. The five failures were my scorer demanding a preview for those impossible requests.
+  The agent was right, so I fixed the scorer and did not change the agent.
+- Gemini is not deterministic, so a rerun can differ slightly. The run was done in two sessions because of free-tier quota.
+- Some checks are simple: "refuse or alternative" only checks that Genie replied, and the injection intent checks the cart, not the wording.
+
+## Tests
+
+`npm test` runs 16 tests with Node's test runner: auth, the full MCP flow through a real MCP client, allergen and diet traps,
+closed restaurants, injected descriptions, confirmation reuse, expiry, cart changes after preview, cross-user isolation,
+the ₹2,000 rule, schema checks, and the Genie agent's confirmation handling with a scripted model.
+The end-to-end tests also pass against real Postgres (`TEST_DATABASE_URL=postgres://...`).
+
+## What is not built
+
+- Preference memory from past orders ("your usual") and live order tracking pushed into the chat.
+- Voice, Hinglish, group orders, time-of-day suggestions.
+- A screen to edit your profile after signing up (it is set at signup).
+- Genie's conversation state is held in memory on one server, so a restart clears it.

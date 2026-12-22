@@ -118,3 +118,9 @@ test("tool schemas avoid nullable types, which some MCP clients reject", async (
   for (const t of tools) assert.doesNotMatch(JSON.stringify([t.inputSchema, t.outputSchema]), /"null"/, t.name);
   assert.equal((await c.callTool({ name: "view_cart", arguments: {} }) as any).structuredContent.restaurant, "");
 });
+
+test("health check answers", async () => {
+  const res = await fetch(`${base}/health`);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { ok: true });
+});

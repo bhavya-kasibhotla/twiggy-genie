@@ -1,6 +1,6 @@
 import express from "express";
-import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
 import type { Db } from "./db.ts";
@@ -52,6 +52,12 @@ export function buildApp(db: Db, llm: Llm = gemini) {
     const [u] = await db.q("select id,password_hash from users where email=$1", [String(email).toLowerCase()]);
     if (!u || !checkPassword(String(password), u.password_hash)) return void res.status(401).json({ error: "Wrong email or password" });
     res.json({ token: await issueToken(db, u.id) });
+  });
+
+  // Cheap liveness check for uptime pingers; also proves the database answers.
+  app.get("/health", async (_req, res) => {
+    try { await db.q("select 1"); res.json({ ok: true }); }
+    catch { res.status(503).json({ ok: false }); }
   });
 
   // Required by the contest tests: creates a fresh, throwaway user.
