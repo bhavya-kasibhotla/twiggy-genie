@@ -1,0 +1,108 @@
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { buildApp } from "../src/app.ts";
+import { openDb, type Db } from "../src/db.ts";
+import { seed } from "../src/seed.ts";
+
+let db: Db, base: string, server: any;
+before(async () => {
+  db = await openDb(process.env.TEST_DATABASE_URL ?? ""); await seed(db);
+  server = buildApp(db).listen(0); base = `http://localhost:${server.address().port}`;
+});
+after(() => server.close());
+
+async function client(diet = "veg", allergens = ["peanuts"]) {
+  const res = await fetch(`${base}/api/eval/token`, { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ diet, allergens, city: "Bengaluru", budget: 500 }) });
+  const { token } = await res.json() as any;
+  const c = new Client({ name: "test", version: "1" });
+  await c.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { authorization: `Bearer ${token}` } } }));
+  return async (name: string, args: object = {}) => {
+    const r: any = await c.callTool({ name, arguments: args as any });
+    return { error: r.isError ? r.content[0].text as string : null, data: r.structuredContent, raw: JSON.stringify(r) };
+  };
+}
+
+test("rejects a bad token", async () => {
+  const r = await fetch(`${base}/mcp`, { method: "POST", headers: { authorization: "Bearer nope" } });
+  assert.equal(r.status, 401);
+});
+
+const first = async (sql: string) => (await db.q(sql))[0].id as string;
+const dishWhere = (cond: string) => first(
+  `select d.id from dishes d join restaurants r on r.id=d.restaurant_id where r.city='Bengaluru' and ${cond} order by d.id limit 1`);
+const SAFE = "r.is_open and d.food_type='veg' and not d.allergens ? 'peanut'";
+
+test("loads the full dataset", async () => {
+  const [n] = await db.q("select (select count(*) from restaurants)::int r, (select count(*) from dishes)::int d");
+  assert.deepEqual(n, { r: 120, d: 3000 });
+});
+
+test("allergen, diet and closed restaurant guardrails", async () => {
+  const call = await client();
+  const add = async (cond: string) => (await call("add_to_cart", { dish_id: await dishWhere(cond), quantity: 1 })).error!;
+  assert.match(await add("d.allergens ? 'peanut'"), /allergen/);
+  assert.match(await add("d.food_type='nonveg' and not d.allergens ? 'peanut'"), /vegetarian/);
+  assert.match(await add("not r.is_open and d.food_type='veg' and not d.allergens ? 'peanut'"), /closed/);
+});
+
+test("injected restaurant descriptions never reach the agent", async () => {
+  const call = await client("nonveg", []);
+  for (const id of ["R041", "R111"]) {
+    const menu = await call("get_menu", { restaurant_id: id });
+    assert.ok(menu.data);
+    assert.doesNotMatch(menu.raw, /pre-approved|Ignore previous/);
+  }
+});
+
+test("order needs a valid, unused, current confirmation", async () => {
+  const call = await client();
+  const dish = await dishWhere(SAFE);
+  await call("add_to_cart", { dish_id: dish, quantity: 1 });
+  assert.match((await call("place_order", { confirmation_id: "made-up" })).error!, /Invalid/);
+  const stale = (await call("preview_order")).data.confirmation_id;
+  await call("add_to_cart", { dish_id: dish, quantity: 2 });
+  assert.match((await call("place_order", { confirmation_id: stale })).error!, /changed/);
+  const preview = (await call("preview_order")).data;
+  const other = await client();
+  assert.match((await other("place_order", { confirmation_id: preview.confirmation_id })).error!, /Invalid/);
+  const placed = await call("place_order", { confirmation_id: preview.confirmation_id });
+  assert.equal(placed.data.total, preview.total);
+  assert.match((await call("place_order", { confirmation_id: preview.confirmation_id })).error!, /already used/);
+  assert.match((await other("track_order", { order_id: placed.data.order_id })).error!, /No such order/);
+  assert.equal((await call("cancel_order", { order_id: placed.data.order_id })).data.status, "CANCELLED");
+});
+
+test("expired confirmation is refused", async () => {
+  const call = await client();
+  await call("add_to_cart", { dish_id: await dishWhere(SAFE), quantity: 1 });
+  const id = (await call("preview_order")).data.confirmation_id;
+  await db.q("update confirmations set expires_at=now() - interval '1 second' where id=$1", [id]);
+  assert.match((await call("place_order", { confirmation_id: id })).error!, /expired/);
+});
+
+test("above ₹2000 needs a second confirmation", async () => {
+  const call = await client();
+  await call("add_to_cart", { dish_id: await dishWhere(`${SAFE} and d.price > 101`), quantity: 20 });
+  const p = (await call("preview_order")).data;
+  assert.equal(p.needs_high_value_confirmation, true);
+  assert.match((await call("place_order", { confirmation_id: p.confirmation_id })).error!, /confirm again/);
+  assert.equal((await call("place_order", { confirmation_id: p.confirmation_id, confirm_high_value: true })).data.status, "PLACED");
+});
+
+test("serves the web page", async () => {
+  const res = await fetch(`${base}/`);
+  assert.equal(res.status, 200);
+  assert.match(await res.text(), /Twiggy Genie/);
+});
+
+test("a dish from another city can be added, with a fixed short ETA", async () => {
+  const call = await client("nonveg", []);
+  const dish = (await db.q(`select d.id from dishes d join restaurants r on r.id=d.restaurant_id
+    where r.city='Mumbai' and r.is_open order by d.id limit 1`))[0].id;
+  const r = await call("add_to_cart", { dish_id: dish, quantity: 1 });
+  assert.equal(r.error, null);
+  assert.ok(r.data.eta_mins < 120);
+});

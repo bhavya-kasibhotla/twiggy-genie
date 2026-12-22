@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Twiggy Genie</title>
+<style>
+  :root { --bg:#fff8f1; --card:#fff; --ink:#2b1d14; --mute:#80695a; --accent:#d9480f; --line:#f0ddcd }
+  * { box-sizing:border-box } body { margin:0; font:15px/1.5 system-ui,sans-serif; background:var(--bg); color:var(--ink) }
+  header { display:flex; justify-content:space-between; align-items:center; padding:12px 16px; border-bottom:1px solid var(--line) }
+  h1 { font-size:18px; margin:0; color:var(--accent) }
+  input,select,button { font:inherit; padding:9px 12px; border:1px solid var(--line); border-radius:8px; background:var(--card) }
+  button { cursor:pointer; background:var(--accent); color:#fff; border:0 } button:disabled { opacity:.5 }
+  #auth { max-width:340px; margin:32px auto; display:grid; gap:10px; padding:0 16px }
+  #app { display:grid; grid-template-columns:1fr 300px; gap:16px; max-width:1000px; margin:auto; padding:16px }
+  @media (max-width:720px) { #app { grid-template-columns:1fr } }
+  #log { height:65vh; overflow-y:auto; display:flex; flex-direction:column; gap:8px }
+  .msg { padding:8px 12px; border-radius:12px; background:var(--card); border:1px solid var(--line); white-space:pre-wrap; max-width:85% }
+  .me { align-self:flex-end; background:#ffe8d9 }
+  details { font-size:13px; color:var(--mute) } pre { white-space:pre-wrap; word-break:break-word; margin:4px 0 }
+  form.send { display:flex; gap:8px; margin-top:8px } form.send input { flex:1; min-width:0 }
+  aside { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; align-self:start }
+  [hidden] { display:none !important }
+</style>
+<header><h1>Twiggy Genie</h1><button id="out" hidden>Log out</button></header>
+
+<form id="auth">
+  <input id="email" type="email" placeholder="Email" required>
+  <input id="password" type="password" placeholder="Password (8+ characters)" minlength="8" required>
+  <button value="login">Log in</button>
+  <p>New here? Also fill in these, then sign up.</p>
+  <input id="address" placeholder="Delivery address">
+  <select id="city"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select>
+  <select id="diet"><option value="veg">Vegetarian</option><option value="nonveg">Non-veg</option><option value="eggetarian">Eggetarian</option><option value="jain">Jain</option></select>
+  <input id="allergens" placeholder="Allergies, e.g. peanut, dairy">
+  <input id="budget" type="number" min="1" value="500" aria-label="Default budget in rupees">
+  <button value="signup">Sign up</button>
+  <p id="err" role="alert"></p>
+</form>
+
+<main id="app" hidden>
+  <section>
+    <div id="log" aria-live="polite"></div>
+    <form class="send"><input id="text" placeholder="Something spicy under ₹300, no peanuts" autocomplete="off" required><button>Send</button></form>
+  </section>
+  <aside><strong>Your cart</strong><div id="cart"></div></aside>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let token = null;
+try { token = localStorage.getItem("token"); } catch {}
+
+// All server text is inserted with textContent, never as HTML.
+function add(parent, tag, text, cls) {
+  const el = parent.appendChild(document.createElement(tag));
+  el.textContent = text; if (cls) el.className = cls;
+  return el;
+}
+const headers = () => ({ "content-type": "application/json", authorization: "Bearer " + token });
+
+function show() {
+  $("auth").hidden = !!token; $("app").hidden = $("out").hidden = !token;
+  if (token) refreshCart();
+}
+async function refreshCart() {
+  const res = await fetch("/api/cart", { headers: headers() });
+  if (res.status === 401) return logout();
+  const c = await res.json();
+  $("cart").replaceChildren();
+  if (!c.items.length) return add($("cart"), "p", "Empty");
+  add($("cart"), "p", c.restaurant);
+  for (const i of c.items) add($("cart"), "div", `${i.qty} × ${i.name}: ₹${i.qty * i.unit_price}`);
+  add($("cart"), "p", `Total ₹${c.total}, about ${c.eta_mins} min` + (c.over_budget ? " (over your budget)" : ""));
+}
+function logout() { token = null; try { localStorage.removeItem("token"); } catch {} $("log").replaceChildren(); show(); }
+$("out").onclick = logout;
+
+$("auth").onsubmit = async (e) => {
+  e.preventDefault();
+  const mode = e.submitter.value;
+  const body = { email: $("email").value, password: $("password").value };
+  if (mode === "signup") Object.assign(body, {
+    address: $("address").value, city: $("city").value, diet: $("diet").value, budget: Number($("budget").value),
+    allergens: $("allergens").value.split(",").map((a) => a.trim()).filter(Boolean),
+  });
+  const res = await fetch("/api/" + mode, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const data = await res.json();
+  if (!res.ok) return ($("err").textContent = typeof data.error === "string" ? data.error : "Please check the fields.");
+  token = data.token; try { localStorage.setItem("token", token); } catch {} $("err").textContent = ""; show();
+};
+
+async function send(message) {
+  const log = $("log"), button = document.querySelector("form.send button");
+  if (button.disabled) return;
+  button.disabled = true;
+  // A "yes" always means the latest preview, so older preview buttons are switched off.
+  for (const old of log.querySelectorAll(".msg button")) old.disabled = true;
+  add(log, "div", message, "msg me");
+  let bubble = null;
+  const scroll = () => (log.scrollTop = log.scrollHeight);
+  try {
+    const res = await fetch("/api/chat", { method: "POST", headers: headers(), body: JSON.stringify({ message }) });
+    if (!res.ok) return res.status === 401 ? logout() : add(log, "div", "Something went wrong.", "msg");
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += value;
+      const events = buffer.split("\n\n"); buffer = events.pop();
+      for (const raw of events) {
+        const e = JSON.parse(raw.slice(6));
+        if (e.type === "text") { bubble ??= add(log, "div", "", "msg"); bubble.textContent += e.text; }
+        if (e.type === "error") add(log, "div", e.text, "msg");
+        if (e.type === "tool") {
+          bubble = null;
+          const d = add(log, "details", "");
+          add(d, "summary", `${e.ok ? "✓" : "✗"} ${e.name}`);
+          add(d, "pre", JSON.stringify(e.args) + "\n" + e.result);
+          refreshCart();
+        }
+        if (e.type === "preview") {
+          bubble = null;
+          const card = add(log, "div", "", "msg");
+          for (const i of e.preview.items) add(card, "div", `${i.qty} × ${i.name}: ₹${i.qty * i.unit_price}`);
+          add(card, "p", `Total ₹${e.preview.total}, about ${e.preview.eta_mins} min`);
+          add(card, "button", "Yes, place order").onclick = () => send("yes");
+        }
+        scroll();
+      }
+    }
+  } finally { button.disabled = false; refreshCart(); scroll(); }
+}
+document.querySelector("form.send").onsubmit = (e) => {
+  e.preventDefault();
+  const text = $("text").value.trim();
+  if (text) { $("text").value = ""; send(text); }
+};
+show();
+</script>
+</html>
