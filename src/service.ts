@@ -63,7 +63,7 @@ const cartRows = (q: Query, userId: number) => q(
 function summarize(u: any, rows: any[]) {
   const total = rows.reduce((s, d) => s + d.price * d.qty, 0);
   return {
-    restaurant: rows[0]?.rname ?? null,
+    restaurant: rows[0]?.rname ?? "",
     items: rows.map((d) => ({ dish_id: d.id, name: d.name, qty: d.qty, unit_price: d.price })),
     total,
     eta_mins: rows.length ? etaMins(Math.max(...rows.map((d) => d.prep_mins)), km(u, rows[0])) : 0,

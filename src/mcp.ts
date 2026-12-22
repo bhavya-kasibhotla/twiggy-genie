@@ -5,7 +5,7 @@ import * as s from "./service.ts";
 
 const item = z.object({ dish_id: z.string(), name: z.string(), qty: z.number(), unit_price: z.number() });
 const cart = {
-  restaurant: z.string().nullable(), items: z.array(item), total: z.number(),
+  restaurant: z.string().describe("Restaurant name, empty when the cart is empty"), items: z.array(item), total: z.number(),
   eta_mins: z.number(), over_budget: z.boolean(),
 };
 const order = { order_id: z.string(), status: z.string(), total: z.number(), eta_mins: z.number() };

@@ -106,3 +106,15 @@ test("a dish from another city can be added, with a fixed short ETA", async () =
   assert.equal(r.error, null);
   assert.ok(r.data.eta_mins < 120);
 });
+
+test("tool schemas avoid nullable types, which some MCP clients reject", async () => {
+  const c = new Client({ name: "schema", version: "1" });
+  const res = await fetch(`${base}/api/eval/token`, { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ diet: "veg", allergens: [], city: "Pune", budget: 500 }) });
+  const { token } = await res.json() as any;
+  await c.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { authorization: `Bearer ${token}` } } }));
+  const { tools } = await c.listTools();
+  assert.equal(tools.length, 8);
+  for (const t of tools) assert.doesNotMatch(JSON.stringify([t.inputSchema, t.outputSchema]), /"null"/, t.name);
+  assert.equal((await c.callTool({ name: "view_cart", arguments: {} }) as any).structuredContent.restaurant, "");
+});
