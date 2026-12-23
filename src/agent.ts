@@ -9,6 +9,7 @@ export type Event =
   | { type: "text"; text: string }
   | { type: "tool"; name: string; args: unknown; ok: boolean; result: string }
   | { type: "preview"; preview: any }
+  | { type: "placed"; order: { order_id: string; status: string; total: number; eta_mins: number } }
   | { type: "usage"; usage: Usage };
 
 interface Session { history: Content[]; pending: { id: string; total: number; askedTwice: boolean } | null; busy: boolean }
@@ -82,7 +83,8 @@ export function createAgent(db: Db, llm: Llm) {
           return say(`This order is ₹${pending.total}, above ₹${HIGH_VALUE_LIMIT}. Reply "yes" once more to place it.`);
         }
         const r = await call("place_order", { confirmation_id: pending.id, confirm_high_value: pending.askedTwice });
-        return say(r.ok ? `Order placed. Id ${r.data.order_id}, ₹${r.data.total}, about ${r.data.eta_mins} minutes.` : r.result);
+        if (r.ok) emit({ type: "placed", order: r.data });
+        return say(r.ok ? `Order placed. Id ${r.data.order_id}, ₹${r.data.total}, about ${r.data.eta_mins} minutes. I'll show its progress below.` : r.result);
       }
 
       if (isVague(message)) return say("Happy to help. What are you in the mood for: a cuisine or dish, spicy or mild, and any budget?");

@@ -16,7 +16,7 @@ The free Render instance sleeps after about 15 minutes idle. The first request a
 |---|---|
 | Commerce API (`/api/*`) | Users, restaurants, menus, carts, orders, order-status simulator. Seeded from the official dataset (120 restaurants, 3,000 dishes, ids unchanged). |
 | MCP server (`/mcp`) | 8 tools with typed input and output schemas, per-user bearer auth. |
-| Genie (`/`) | Streaming chat, visible tool calls, live cart panel, "Yes, place order" button. Uses the same MCP tools as outside assistants. |
+| Genie (`/`) | Streaming chat, visible tool calls, live cart panel, "Yes, place order" button, and a live order-status card after you order. Uses the same MCP tools as outside assistants. |
 
 ## Get a test token
 
@@ -57,8 +57,11 @@ Any client that supports remote servers with custom headers works the same way, 
 | `view_cart` | Items, total, ETA, whether it is over the user's budget. |
 | `preview_order` | Re-validates the cart and returns a `confirmation_id` valid for 5 minutes. |
 | `place_order` | Needs a valid, unexpired, unused `confirmation_id` for the current cart. Above ₹2,000 it also needs `confirm_high_value=true`. |
-| `track_order` | PLACED, ACCEPTED, PREPARING, OUT_FOR_DELIVERY or DELIVERED (or CANCELLED). |
+| `track_order` | One-off status check. PLACED, ACCEPTED, PREPARING, OUT_FOR_DELIVERY or DELIVERED (or CANCELLED). |
 | `cancel_order` | Only while PLACED or ACCEPTED. |
+
+Live tracking in Genie uses `GET /api/orders/:id/events` (server-sent events, bearer token, owner only). It pushes each status change and ends at DELIVERED or CANCELLED.
+With the default simulator an order is delivered 8 minutes after it is placed.
 
 No tool takes a user id. The user comes from the token, so one user cannot read or change another user's cart or orders.
 
@@ -118,14 +121,14 @@ Notes on the numbers:
 
 ## Tests
 
-`npm test` runs 16 tests with Node's test runner: auth, the full MCP flow through a real MCP client, allergen and diet traps,
+`npm test` runs 17 tests with Node's test runner: auth, the full MCP flow through a real MCP client, allergen and diet traps,
 closed restaurants, injected descriptions, confirmation reuse, expiry, cart changes after preview, cross-user isolation,
-the ₹2,000 rule, schema checks, and the Genie agent's confirmation handling with a scripted model.
+the ₹2,000 rule, schema checks, the live order-status stream (including who may watch it), and the Genie agent's confirmation handling with a scripted model.
 The end-to-end tests also pass against real Postgres (`TEST_DATABASE_URL=postgres://...`).
 
 ## What is not built
 
-- Preference memory from past orders ("your usual") and live order tracking pushed into the chat.
+- Preference memory from past orders ("your usual").
 - Voice, Hinglish, group orders, time-of-day suggestions.
 - A screen to edit your profile after signing up (it is set at signup).
 - Genie's conversation state is held in memory on one server, so a restart clears it.

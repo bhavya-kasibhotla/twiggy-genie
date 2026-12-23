@@ -18,6 +18,8 @@
   details { font-size:13px; color:var(--mute) } pre { white-space:pre-wrap; word-break:break-word; margin:4px 0 }
   form.send { display:flex; gap:8px; margin-top:8px } form.send input { flex:1; min-width:0 }
   aside { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; align-self:start }
+  .steps { list-style:none; margin:6px 0 0; padding:0 } .steps li { padding:2px 0; color:var(--mute) }
+  .steps li.done { color:var(--ink) } .steps li.now { color:var(--accent); font-weight:600 }
   [hidden] { display:none !important }
 </style>
 <header><h1>Twiggy Genie</h1><button id="out" hidden>Log out</button></header>
@@ -88,6 +90,41 @@ $("auth").onsubmit = async (e) => {
   token = data.token; try { localStorage.setItem("token", token); } catch {} $("err").textContent = ""; show();
 };
 
+const STEPS = [["PLACED", "Order placed"], ["ACCEPTED", "Restaurant accepted"], ["PREPARING", "Preparing"],
+  ["OUT_FOR_DELIVERY", "Out for delivery"], ["DELIVERED", "Delivered"]];
+
+// Follows one order until it is delivered or cancelled, updating a status card in the chat.
+async function track(order) {
+  const log = $("log");
+  const card = add(log, "div", "", "msg");
+  add(card, "strong", `Order ${order.order_id.slice(4, 12)}: ₹${order.total}`);
+  const list = add(card, "ul", "", "steps");
+  const items = STEPS.map(([key, label]) => [key, add(list, "li", label)]);
+  const note = add(card, "p", "");
+  const paint = (status) => {
+    const at = STEPS.findIndex(([key]) => key === status);
+    items.forEach(([, li], i) => { li.className = i < at || status === "DELIVERED" ? "done" : i === at ? "now" : ""; });
+    note.textContent = status === "CANCELLED" ? "Order cancelled." : status === "DELIVERED" ? "Delivered. Enjoy!" : "";
+  };
+  paint("PLACED"); log.scrollTop = log.scrollHeight;
+  try {
+    const res = await fetch(`/api/orders/${order.order_id}/events`, { headers: headers() });
+    if (!res.ok) return;
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += value;
+      const events = buffer.split("\n\n"); buffer = events.pop();
+      for (const raw of events) {
+        if (!raw.startsWith("data: ")) continue; // keep-alive comments
+        paint(JSON.parse(raw.slice(6)).status); log.scrollTop = log.scrollHeight;
+      }
+    }
+  } catch { note.textContent = "Lost connection. Ask me for the order status."; }
+}
+
 async function send(message) {
   const log = $("log"), button = document.querySelector("form.send button");
   if (button.disabled) return;
@@ -108,9 +145,11 @@ async function send(message) {
       buffer += value;
       const events = buffer.split("\n\n"); buffer = events.pop();
       for (const raw of events) {
+        if (!raw.startsWith("data: ")) continue;
         const e = JSON.parse(raw.slice(6));
         if (e.type === "text") { bubble ??= add(log, "div", "", "msg"); bubble.textContent += e.text; }
         if (e.type === "error") add(log, "div", e.text, "msg");
+        if (e.type === "placed") { bubble = null; track(e.order); }
         if (e.type === "tool") {
           bubble = null;
           const d = add(log, "details", "");

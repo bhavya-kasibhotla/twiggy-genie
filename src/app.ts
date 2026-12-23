@@ -105,6 +105,37 @@ export function buildApp(db: Db, llm: Llm = gemini) {
   app.get("/api/orders/:id", authed((u, req) => shop.trackOrder(db, u, id(req))));
   app.post("/api/orders/:id/cancel", authed((u, req) => shop.cancelOrder(db, u, id(req))));
 
+  // Live order status as server-sent events. Fetch (not EventSource) is used by the page so the bearer header works.
+  app.get("/api/orders/:id/events", async (req, res) => {
+    const userId = await userFromHeader(db, req.headers.authorization);
+    if (!userId) return void res.status(401).json({ error: "Please log in" });
+    const orderId = id(req);
+    let current: Awaited<ReturnType<typeof shop.trackOrder>>;
+    try { current = await shop.trackOrder(db, userId, orderId); }
+    catch (e) {
+      if (!(e instanceof shop.Refusal)) console.error(e);
+      return void res.status(e instanceof shop.Refusal ? 404 : 500).json({ error: e instanceof shop.Refusal ? e.message : "Internal error" });
+    }
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", "x-accel-buffering": "no" });
+    let open = true;
+    req.on("close", () => { open = false; });
+    const deadline = Date.now() + 30 * 60_000;
+    let last = "";
+    let beat = 0;
+    while (open && Date.now() < deadline) {
+      if (current.status !== last) {
+        last = current.status;
+        res.write(`data: ${JSON.stringify(current)}\n\n`);
+        if (last === "DELIVERED" || last === "CANCELLED") break;
+      } else if (++beat % 7 === 0) res.write(": keep-alive\n\n"); // stops proxies closing an idle stream
+      // Check every 2 s, or faster when the simulator is sped up (demos and tests).
+      const pollMs = Math.min(2000, Number(process.env.SIM_MINUTE_MS ?? 60_000) / 4);
+      await new Promise((r) => setTimeout(r, pollMs));
+      try { current = await shop.trackOrder(db, userId, orderId); } catch { break; }
+    }
+    res.end();
+  });
+
   // Genie chat, streamed to the browser as server-sent events.
   app.post("/api/chat", async (req, res) => {
     const userId = await userFromHeader(db, req.headers.authorization);

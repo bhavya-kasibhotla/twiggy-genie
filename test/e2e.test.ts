@@ -19,10 +19,12 @@ async function client(diet = "veg", allergens = ["peanuts"]) {
   const { token } = await res.json() as any;
   const c = new Client({ name: "test", version: "1" });
   await c.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { authorization: `Bearer ${token}` } } }));
-  return async (name: string, args: object = {}) => {
+  const call = async (name: string, args: object = {}) => {
     const r: any = await c.callTool({ name, arguments: args as any });
     return { error: r.isError ? r.content[0].text as string : null, data: r.structuredContent, raw: JSON.stringify(r) };
   };
+  call.token = token as string;
+  return call;
 }
 
 test("rejects a bad token", async () => {
@@ -123,4 +125,32 @@ test("health check answers", async () => {
   const res = await fetch(`${base}/health`);
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { ok: true });
+});
+
+test("order status is pushed live until delivery, and only to its owner", async () => {
+  const call = await client();
+  await call("add_to_cart", { dish_id: await dishWhere(SAFE), quantity: 1 });
+  const placed = await call("place_order", { confirmation_id: (await call("preview_order")).data.confirmation_id });
+  const url = `${base}/api/orders/${placed.data.order_id}/events`;
+
+  assert.equal((await fetch(url)).status, 401);
+  assert.equal((await fetch(url, { headers: { authorization: `Bearer ${(await client()).token}` } })).status, 404);
+
+  // Run the simulator fast: one simulated minute lasts 300 ms, so delivery takes about 2.4 s.
+  process.env.SIM_MINUTE_MS = "300";
+  try {
+    // Restart the order's clock right before streaming, so the test does not depend on how slow the machine is.
+    await db.q("update orders set created_at=now() where id=$1", [placed.data.order_id]);
+    const res = await fetch(url, { headers: { authorization: `Bearer ${call.token}` } });
+    assert.equal(res.status, 200);
+    const seen: string[] = [];
+    let buffer = "";
+    for await (const chunk of res.body as any) {
+      buffer += new TextDecoder().decode(chunk);
+      const events = buffer.split("\n\n");
+      buffer = events.pop()!; // keep the unfinished tail for the next chunk
+      for (const e of events) if (e.startsWith("data: ")) seen.push(JSON.parse(e.slice(6)).status);
+    }
+    assert.deepEqual(seen, ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]);
+  } finally { delete process.env.SIM_MINUTE_MS; }
 });
