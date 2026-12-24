@@ -59,3 +59,13 @@ test("Genie is told the user's latest order id, so 'track my order' needs no id"
   assert.match(without[0], /no orders yet/);
   assert.match(withOrder[0], /ord_test1/);
 });
+
+test("Hinglish: yes, vague requests and language detection", async () => {
+  const { isHinglish } = await import("../src/agent.ts");
+  for (const t of ["haan", "haan ji", "Haan kar do", "theek hai", "order kar do", "हाँ"]) assert.ok(isYes(t), t);
+  for (const t of ["nahi", "haan lekin do kar do", "haan but add a coke", "kal"]) assert.ok(!isYes(t), t);
+  for (const t of ["kuch acha", "bhai kuch bhi", "mujhe kuch chahiye", "kuch khane ko do"]) assert.ok(isVague(t), t);
+  for (const t of ["kuch teekha paneer wala", "kuch spicy paneer"]) assert.ok(!isVague(t), t);
+  assert.ok(isHinglish("mujhe kuch teekha chahiye") && isHinglish("bina mungfali ke"));
+  assert.ok(!isHinglish("order something spicy under 300"));
+});

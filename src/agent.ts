@@ -12,17 +12,23 @@ export type Event =
   | { type: "placed"; order: { order_id: string; status: string; total: number; eta_mins: number } }
   | { type: "usage"; usage: Usage };
 
-interface Session { history: Content[]; pending: { id: string; total: number; askedTwice: boolean } | null; busy: boolean }
+interface Session { history: Content[]; pending: { id: string; total: number; askedTwice: boolean } | null; busy: boolean; hi: boolean }
 
 const MAX_STEPS = 8;
 const MAX_TURNS = 12;
 /** Only a clear, standalone yes places an order. "yes but add a coke" does not. */
 export const isYes = (t: string) =>
-  /^\s*(yes|yep|yeah|confirm(ed)?|haan( ji)?|go ahead|place (it|the order))([ ,]+(please|confirm|go ahead|place (it|the order)))?[ .!]*$/i.test(t);
+  /^\s*(yes|yep|yeah|yup|sure|ok(ay)?|confirm(ed)?|haan( ji)?|haanji|han|ji haan|bilkul|theek hai|thik hai|kar do|order kar do|place kar do|हाँ|हां|go ahead|place (it|the order))([ ,]+(please|confirm|go ahead|kar do|ji|place (it|the order)))?[ .!]*$/i.test(t);
+
+/** Hindi written in English letters, or in Devanagari. Used to pick the language of messages that code writes. */
+export const isHinglish = (t: string) =>
+  /[\u0900-\u097F]/.test(t) ||
+  /\b(kuch|kuchh|mujhe|chahiye|chahie|karo|kardo|krdo|hai|hain|nahi|nhi|khana|khane|bhai|yaar|acha|accha|achha|thoda|zyada|jyada|mera|meri|mere|batao|bhejo|dena|wala|wali|teekha|tikha|mirchi|bhook|bhookh|haan|haanji|abhi|jaldi|kitna|kya|mangao|mangwao|bina|ke saath|kam|sasta|mat)\b/i.test(t);
 
 /** A request that names no food, taste or budget. Code asks, so the model cannot guess. */
 export const isVague = (t: string) =>
-  /^\s*((can you |please )?(order|get|give|i want|i'd like)( me)? )?(something|anything|some food|food)( (nice|good|tasty|yummy|to eat))*( please)?[ .!?]*$/i.test(t);
+  /^\s*((can you |please )?(order|get|give|i want|i'd like)( me)? )?(something|anything|some food|food)( (nice|good|tasty|yummy|to eat))*( please)?[ .!?]*$/i.test(t) ||
+  /^\s*(bhai |yaar )?(mujhe )?kuch(h)?( bhi)?( (acha|accha|achha|tasty|mast|badhiya|khane ko))*( (order karo|mangao|mangwao|do|dilao|bhejo|chahiye))*[ .!?]*$/i.test(t);
 
 const ADD_ALLERGY: ToolDecl = {
   name: "add_allergy",
@@ -40,6 +46,8 @@ How to decide:
 - "For two" means quantity 2. "Make it two" refers to the item already in the cart.
 - To swap an item, set its quantity to 0 and add the new one, then preview again.
 - If the user mentions an allergy, call add_allergy first.
+- Language: reply in the user's language. If they write Hinglish (Hindi in English letters) or Hindi, reply in short, friendly Hinglish. Keep dish names, rupee amounts and ids unchanged.
+  Hinglish hints: "teekha" = spicy, "kam teekha" = less spicy, "bina X ke" = without X, "do kar do" = make it two, "mungfali" = peanut, "doodh" = dairy, "anda" = egg.
 - If nothing safe matches, say so and offer an alternative. Never bend a diet or allergy rule.
 
 ${lastOrderId ? `The user's most recent order id is ${lastOrderId}. When they say "my order" without an id, use it for track_order. Use cancel_order only when they clearly ask to cancel.` : "The user has no orders yet."}
@@ -53,9 +61,13 @@ export function createAgent(db: Db, llm: Llm) {
 
   return async function chat(userId: number, message: string, emit: (e: Event) => void) {
     let s = sessions.get(userId);
-    if (!s) sessions.set(userId, (s = { history: [], pending: null, busy: false }));
+    if (!s) sessions.set(userId, (s = { history: [], pending: null, busy: false, hi: false }));
     if (s.busy) throw new Error("Still working on your last message.");
     s.busy = true;
+    // Messages that code writes (not the model) follow the user's language. Stays Hinglish until a clear English sentence.
+    if (isHinglish(message)) s.hi = true;
+    else if (message.trim().split(/\s+/).length >= 3) s.hi = false;
+    const hi = s.hi;
 
     // Genie talks to the same MCP server that outside assistants use.
     const [a, b] = InMemoryTransport.createLinkedPair();
@@ -82,15 +94,21 @@ export function createAgent(db: Db, llm: Llm) {
       if (pending && isYes(message)) {
         if (pending.total > HIGH_VALUE_LIMIT && !pending.askedTwice) {
           s.pending = { ...pending, askedTwice: true };
-          return say(`This order is ₹${pending.total}, above ₹${HIGH_VALUE_LIMIT}. Reply "yes" once more to place it.`);
+          return say(hi
+            ? `Yeh order ₹${pending.total} ka hai, ₹${HIGH_VALUE_LIMIT} se zyada. Place karne ke liye ek baar aur "haan" bolein.`
+            : `This order is ₹${pending.total}, above ₹${HIGH_VALUE_LIMIT}. Reply "yes" once more to place it.`);
         }
         const r = await call("place_order", { confirmation_id: pending.id, confirm_high_value: pending.askedTwice });
-        say(r.ok ? `Order placed. Id ${r.data.order_id}, ₹${r.data.total}, about ${r.data.eta_mins} minutes. I'll show its progress below.` : r.result);
+        say(!r.ok ? r.result : hi
+          ? `Order place ho gaya. Id ${r.data.order_id}, ₹${r.data.total}, lagbhag ${r.data.eta_mins} minute. Neeche progress dikhaunga.`
+          : `Order placed. Id ${r.data.order_id}, ₹${r.data.total}, about ${r.data.eta_mins} minutes. I'll show its progress below.`);
         if (r.ok) emit({ type: "placed", order: r.data }); // the card comes after the text
         return;
       }
 
-      if (isVague(message)) return say("Happy to help. What are you in the mood for: a cuisine or dish, spicy or mild, and any budget?");
+      if (isVague(message)) return say(hi
+        ? "Zaroor! Aapko kya khaane ka mann hai: koi cuisine ya dish, teekha ya mild, aur budget kitna hai?"
+        : "Happy to help. What are you in the mood for: a cuisine or dish, spicy or mild, and any budget?");
 
       const tools: ToolDecl[] = (await mcp.listTools()).tools
         .filter((t) => t.name !== "place_order")

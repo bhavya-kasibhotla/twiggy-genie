@@ -121,14 +121,27 @@ Notes on the numbers:
 
 ## Tests
 
-`npm test` runs 19 tests with Node's test runner: auth, the full MCP flow through a real MCP client, allergen and diet traps,
+`npm test` runs 21 tests with Node's test runner: auth, the full MCP flow through a real MCP client, allergen and diet traps,
 closed restaurants, injected descriptions, confirmation reuse, expiry, cart changes after preview, cross-user isolation,
 the ₹2,000 rule, schema checks, the live order-status stream (including who may watch it), and the Genie agent's confirmation handling with a scripted model.
 The end-to-end tests also pass against real Postgres (`TEST_DATABASE_URL=postgres://...`).
 
+## Bonus features
+
+**Voice ordering (speech in, speech out).** In Genie, the 🎤 button listens and sends what you say; tick "Read replies aloud" to hear the answers.
+The language menu switches between English and Hindi/Hinglish. It uses the browser's built-in speech recognition and speech synthesis,
+so it works in Chrome and Edge (the buttons are hidden elsewhere) and needs HTTPS or localhost. Speech recognition is done by the browser vendor's service, not by this app.
+A spoken "yes" goes through the same strict yes check as a typed one.
+
+**Hinglish.** Genie understands and replies in Hinglish (Hindi in English letters), for example `kuch teekha paneer wala, bina mungfali ke`.
+- The model is told to reply in the user's language and given a few Hinglish hints.
+- Code handles the safety-critical parts: `haan`, `haan ji`, `kar do`, `theek hai` count as a yes (and `haan lekin ...` does not), vague requests like `kuch acha` get a clarifying question,
+  and the "ask again above ₹2,000" and "order placed" messages come out in Hinglish. Hindi allergen words (`mungfali`, `doodh`, `anda`, ...) map to the dataset's allergens.
+- Not covered: the 40 eval intents are English, so the model's Hinglish replies are tested by hand, not by the eval script. The code-written parts are unit tested.
+
 ## What is not built
 
 - Preference memory from past orders ("your usual").
-- Voice, Hinglish, group orders, time-of-day suggestions.
+- Group orders and time-of-day suggestions.
 - A screen to edit your profile after signing up (it is set at signup).
 - Genie's conversation state is held in memory on one server, so a restart clears it.

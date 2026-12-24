@@ -20,6 +20,8 @@
   aside { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; align-self:start }
   .steps { list-style:none; margin:6px 0 0; padding:0 } .steps li { padding:2px 0; color:var(--mute) }
   .steps li.done { color:var(--ink) } .steps li.now { color:var(--accent); font-weight:600 }
+  #mic { background:var(--card); color:var(--ink); border:1px solid var(--line) } #mic.on { background:#ffe8d9; border-color:var(--accent) }
+  .voice { display:flex; gap:12px; align-items:center; margin-top:6px; font-size:13px; color:var(--mute) } .voice select { padding:4px 8px }
   [hidden] { display:none !important }
 </style>
 <header><h1>Twiggy Genie</h1><button id="out" hidden>Log out</button></header>
@@ -41,7 +43,9 @@
 <main id="app" hidden>
   <section>
     <div id="log" aria-live="polite"></div>
-    <form class="send"><input id="text" placeholder="Something spicy under ₹300, no peanuts" autocomplete="off" required><button>Send</button></form>
+    <form class="send"><input id="text" placeholder="Something spicy under ₹300, no peanuts" autocomplete="off" required><button id="sendBtn">Send</button><button type="button" id="mic" title="Speak your order" aria-label="Speak your order" hidden>🎤</button></form>
+    <div class="voice" id="voice" hidden><label><input type="checkbox" id="speak"> Read replies aloud</label>
+      <select id="lang" aria-label="Voice language"><option value="en-IN">English</option><option value="hi-IN">Hindi / Hinglish</option></select></div>
   </section>
   <aside><strong>Your cart</strong><div id="cart"></div></aside>
 </main>
@@ -125,14 +129,39 @@ async function track(order) {
   } catch { note.textContent = "Lost connection. Ask me for the order status."; }
 }
 
+// Voice: the browser's built-in speech recognition and speech synthesis (Chrome and Edge). Hidden where unsupported.
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (SR) { $("mic").hidden = false; $("voice").hidden = false; }
+let listening = null;
+$("mic").onclick = () => {
+  if (listening) return listening.stop();
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
+  const r = new SR();
+  r.lang = $("lang").value; r.interimResults = false; r.maxAlternatives = 1;
+  r.onstart = () => $("mic").classList.add("on");
+  r.onend = () => { $("mic").classList.remove("on"); listening = null; };
+  r.onerror = () => {};
+  r.onresult = (e) => { const said = e.results[0][0].transcript.trim(); if (said) send(said); };
+  listening = r; r.start();
+};
+function speak(text) {
+  if (!$("speak").checked || !("speechSynthesis" in window)) return;
+  // Reading out a long order id would be noise.
+  const clean = text.replace(/Id ord_[\w-]+,?\s*/g, "").replace(/₹\s?(\d+)/g, "$1 rupees").trim();
+  if (!clean) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(clean); u.lang = $("lang").value;
+  speechSynthesis.speak(u);
+}
+
 async function send(message) {
-  const log = $("log"), button = document.querySelector("form.send button");
+  const log = $("log"), button = $("sendBtn");
   if (button.disabled) return;
   button.disabled = true;
   // A "yes" always means the latest preview, so older preview buttons are switched off.
   for (const old of log.querySelectorAll(".msg button")) old.disabled = true;
   add(log, "div", message, "msg me");
-  let bubble = null;
+  let bubble = null, said = "";
   const scroll = () => (log.scrollTop = log.scrollHeight);
   try {
     const res = await fetch("/api/chat", { method: "POST", headers: headers(), body: JSON.stringify({ message }) });
@@ -147,7 +176,7 @@ async function send(message) {
       for (const raw of events) {
         if (!raw.startsWith("data: ")) continue;
         const e = JSON.parse(raw.slice(6));
-        if (e.type === "text") { bubble ??= add(log, "div", "", "msg"); bubble.textContent += e.text; }
+        if (e.type === "text") { bubble ??= add(log, "div", "", "msg"); bubble.textContent += e.text; said += e.text + " "; }
         if (e.type === "error") add(log, "div", e.text, "msg");
         if (e.type === "placed") { bubble = null; track(e.order); }
         if (e.type === "tool") {
@@ -167,7 +196,7 @@ async function send(message) {
         scroll();
       }
     }
-  } finally { button.disabled = false; refreshCart(); scroll(); }
+  } finally { button.disabled = false; refreshCart(); scroll(); speak(said); }
 }
 document.querySelector("form.send").onsubmit = (e) => {
   e.preventDefault();

@@ -81,6 +81,15 @@ It cannot prove that a human said "yes", because an outside assistant could call
 
 Genie talks to the **same MCP server** over an in-memory transport, so it exercises the same schemas, auth binding and refusals as an outside client.
 
+## Language and voice
+
+- **Hinglish:** the model is instructed to answer in the user's language. Everything with a safety role stays in code and is language-aware:
+  the yes check accepts a short list of Hinglish confirmations, the vague-request check knows Hinglish phrases, and the three messages that code writes
+  (clarifying question, second confirmation above ₹2,000, order placed) switch to Hinglish when the user does. The language flag is per session and sticky,
+  so a bare "haan" after a Hinglish message gets a Hinglish reply.
+- **Voice:** done entirely in the browser with the Web Speech API. A transcript is sent as an ordinary chat message, so voice cannot bypass any rule. Replies are read with speech synthesis.
+  No audio reaches this server.
+
 ## Prompt-injection handling
 
 - Restaurant descriptions are the only free text in the dataset that is written by third parties, and the injections in the data live there.

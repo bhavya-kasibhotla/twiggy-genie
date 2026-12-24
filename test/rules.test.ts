@@ -15,3 +15,11 @@ test("order status follows the order's own ETA, and delivery lands on the ETA", 
   assert.equal(at(12, 12), "DELIVERED"); // a short order is delivered sooner
   assert.equal(at(60, 30), "PREPARING"); // 30 of 60 minutes is halfway, past 25% and before 60%
 });
+
+test("Hindi allergen words map to the dataset's allergens", async () => {
+  const { normalizeAllergen, violation } = await import("../src/rules.ts");
+  assert.equal(normalizeAllergen("mungfali"), "peanut");
+  assert.equal(normalizeAllergen("Doodh"), "dairy");
+  const dish = { food_type: "veg" as const, jain: false, allergens: ["peanut"] };
+  assert.match(violation(dish, { diet: "veg", allergens: ["mungfali"] })!, /allergen/);
+});

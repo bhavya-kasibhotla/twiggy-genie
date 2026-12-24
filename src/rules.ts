@@ -10,6 +10,7 @@ const ALIASES: Record<string, string> = {
   peanuts: "peanut", groundnut: "peanut", groundnuts: "peanut", milk: "dairy", lactose: "dairy",
   nuts: "tree_nut", "tree nuts": "tree_nut", "tree nut": "tree_nut", eggs: "egg", wheat: "gluten",
   soya: "soy", prawns: "shellfish", prawn: "shellfish",
+  mungfali: "peanut", moongfali: "peanut", doodh: "dairy", anda: "egg", ande: "egg", jhinga: "shellfish", kaju: "tree_nut", badam: "tree_nut", gehu: "gluten",
 };
 export const normalizeAllergen = (a: string) => {
   const k = a.trim().toLowerCase();
