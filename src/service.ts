@@ -148,7 +148,7 @@ async function getOrder(q: Query, userId: number, orderId: string) {
   return o;
 }
 const orderView = (o: any) => ({
-  order_id: o.id as string, status: o.cancelled_at ? "CANCELLED" : statusAt(new Date(o.created_at)),
+  order_id: o.id as string, status: o.cancelled_at ? "CANCELLED" : statusAt(new Date(o.created_at), o.eta_mins),
   total: o.total as number, eta_mins: o.eta_mins as number,
 });
 

@@ -136,11 +136,11 @@ test("order status is pushed live until delivery, and only to its owner", async 
   assert.equal((await fetch(url)).status, 401);
   assert.equal((await fetch(url, { headers: { authorization: `Bearer ${(await client()).token}` } })).status, 404);
 
-  // Run the simulator fast: one simulated minute lasts 300 ms, so delivery takes about 2.4 s.
-  process.env.SIM_MINUTE_MS = "300";
+  // Run the simulator fast: one simulated minute lasts 100 ms. A 20-minute order is then delivered in 2 s.
+  process.env.SIM_MINUTE_MS = "100";
   try {
-    // Restart the order's clock right before streaming, so the test does not depend on how slow the machine is.
-    await db.q("update orders set created_at=now() where id=$1", [placed.data.order_id]);
+    // Fix the ETA and restart the order's clock right before streaming, so the test does not depend on machine speed.
+    await db.q("update orders set created_at=now(), eta_mins=20 where id=$1", [placed.data.order_id]);
     const res = await fetch(url, { headers: { authorization: `Bearer ${call.token}` } });
     assert.equal(res.status, 200);
     const seen: string[] = [];

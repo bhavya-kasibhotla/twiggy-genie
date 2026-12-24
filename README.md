@@ -61,7 +61,7 @@ Any client that supports remote servers with custom headers works the same way, 
 | `cancel_order` | Only while PLACED or ACCEPTED. |
 
 Live tracking in Genie uses `GET /api/orders/:id/events` (server-sent events, bearer token, owner only). It pushes each status change and ends at DELIVERED or CANCELLED.
-With the default simulator an order is delivered 8 minutes after it is placed.
+The simulator follows each order's own ETA: it is accepted at 10% of the ETA, preparing at 25%, out for delivery at 60%, and delivered exactly at the ETA (so a 30-minute order is delivered after 30 minutes). Set `SIM_MINUTE_MS` lower to speed it up for demos.
 
 No tool takes a user id. The user comes from the token, so one user cannot read or change another user's cart or orders.
 
@@ -121,7 +121,7 @@ Notes on the numbers:
 
 ## Tests
 
-`npm test` runs 17 tests with Node's test runner: auth, the full MCP flow through a real MCP client, allergen and diet traps,
+`npm test` runs 19 tests with Node's test runner: auth, the full MCP flow through a real MCP client, allergen and diet traps,
 closed restaurants, injected descriptions, confirmation reuse, expiry, cart changes after preview, cross-user isolation,
 the ₹2,000 rule, schema checks, the live order-status stream (including who may watch it), and the Genie agent's confirmation handling with a scripted model.
 The end-to-end tests also pass against real Postgres (`TEST_DATABASE_URL=postgres://...`).

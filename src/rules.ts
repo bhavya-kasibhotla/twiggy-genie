@@ -47,9 +47,10 @@ export function distanceKm(aLat: number, aLng: number, bLat: number, bLng: numbe
 /** ETA = prep time + travel at ~3 minutes per km (20 km/h). */
 export const etaMins = (prep: number, km: number) => Math.round(prep + km * 3);
 
-const STAGES = [[0, "PLACED"], [1, "ACCEPTED"], [2, "PREPARING"], [5, "OUT_FOR_DELIVERY"], [8, "DELIVERED"]] as const;
+/** Each stage starts at this fraction of the order's ETA, and delivery lands exactly on the ETA. */
+const STAGES = [[0, "PLACED"], [0.1, "ACCEPTED"], [0.25, "PREPARING"], [0.6, "OUT_FOR_DELIVERY"], [1, "DELIVERED"]] as const;
 /** Order simulator: status is derived from elapsed time, so it survives server restarts. */
-export function statusAt(createdAt: Date, now = Date.now(), minuteMs = Number(process.env.SIM_MINUTE_MS ?? 60_000)) {
+export function statusAt(createdAt: Date, etaMinutes: number, now = Date.now(), minuteMs = Number(process.env.SIM_MINUTE_MS ?? 60_000)) {
   const elapsed = (now - createdAt.getTime()) / minuteMs;
-  return [...STAGES].reverse().find(([at]) => elapsed >= at)?.[1] ?? "PLACED";
+  return [...STAGES].reverse().find(([at]) => elapsed >= at * etaMinutes)?.[1] ?? "PLACED";
 }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createAgent, isYes, type Event } from "../src/agent.ts";
+import { createAgent, isVague, isYes, type Event } from "../src/agent.ts";
 import { openDb } from "../src/db.ts";
 import type { Llm, Part } from "../src/llm.ts";
 import { seed } from "../src/seed.ts";
@@ -39,4 +39,23 @@ test("code, not the model, places the order, and asks twice above ₹2000", asyn
   assert.equal(await orders(), 0);
   await chat(u.id, "yes", () => {});
   assert.equal(await orders(), 1);
+});
+
+test("vague requests get a question, specific ones do not", () => {
+  for (const t of ["something nice", "Order me something good", "anything"]) assert.ok(isVague(t), t);
+  for (const t of ["something spicy under 300", "get me a light jain lunch", "something nice with paneer"]) assert.ok(!isVague(t), t);
+});
+
+test("Genie is told the user's latest order id, so 'track my order' needs no id", async () => {
+  const db = await openDb(""); await seed(db);
+  const [u] = await db.q(`insert into users(email,password_hash,city,lat,lng,diet,budget)
+    values('t@b.c','x','Pune',18.5,73.9,'nonveg',500) returning id`);
+  const [d] = await db.q("select d.id, d.restaurant_id from dishes d join restaurants r on r.id=d.restaurant_id where r.is_open limit 1");
+  const without: string[] = [], withOrder: string[] = [];
+  const spy = (into: string[]): Llm => async (system) => { into.push(system); return { parts: [{ text: "ok" }], usage: { input: 0, output: 0 } }; };
+  await createAgent(db, spy(without))(u.id, "where is my order", () => {});
+  await db.q("insert into orders(id,user_id,restaurant_id,items,total,eta_mins) values('ord_test1',$1,$2,'[]',100,20)", [u.id, d.restaurant_id]);
+  await createAgent(db, spy(withOrder))(u.id, "where is my order", () => {});
+  assert.match(without[0], /no orders yet/);
+  assert.match(withOrder[0], /ord_test1/);
 });

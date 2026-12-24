@@ -43,7 +43,7 @@ The REST API, the MCP tools and Genie all call the same functions, so a rule enf
 - A cart row is `(user_id, dish_id, qty)`, so every cart belongs to exactly one user.
 - Allergens are stored as a JSON list on both users and dishes and compared after normalisation (`peanuts` to `peanut`, `milk` to `dairy`, and so on).
 - Order status is **not stored**, and live updates reuse that. `GET /api/orders/:id/events` is a server-sent-events stream that re-reads the derived status every 2 seconds (faster if the simulator is sped up), sends only changes, and ends at DELIVERED or CANCELLED. It checks the order belongs to the caller.
-- Order status is **not stored**. It is derived from `created_at` (PLACED at 0 minutes, ACCEPTED 1, PREPARING 2, OUT_FOR_DELIVERY 5, DELIVERED 8),
+- Order status is **not stored**. It is derived from `created_at` and the order's own ETA (ACCEPTED at 10% of the ETA, PREPARING 25%, OUT_FOR_DELIVERY 60%, DELIVERED at 100%),
   so the simulator needs no background job and survives restarts. `SIM_MINUTE_MS` speeds it up for demos.
 - ETA is prep time plus 3 minutes per kilometre from the restaurant to the user. Users without coordinates get their city's centre.
 
