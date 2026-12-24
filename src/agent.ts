@@ -3,6 +3,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { Db } from "./db.ts";
 import type { Content, Llm, Part, ToolDecl, Usage } from "./llm.ts";
 import { buildMcp } from "./mcp.ts";
+import * as shop from "./service.ts";
 import { HIGH_VALUE_LIMIT, normalizeAllergen } from "./rules.ts";
 
 export type Event =
@@ -36,6 +37,12 @@ const ADD_ALLERGY: ToolDecl = {
   parametersJsonSchema: { type: "object", properties: { allergen: { type: "string" } }, required: ["allergen"] },
 };
 
+const GET_USUAL: ToolDecl = {
+  name: "get_usual_order",
+  description: "The user's usual order from their past orders: their most-ordered restaurant and dish, with the usual quantity. Use when they say 'my usual', 'same as last time' or 'order again'. Pass restaurant_name only if they name a restaurant.",
+  parametersJsonSchema: { type: "object", properties: { restaurant_name: { type: "string" } } },
+};
+
 const systemPrompt = (u: any, lastOrderId?: string) => `You are Genie, Twiggy's food ordering assistant.
 User: city ${u.city}, diet ${u.diet}, allergies ${u.allergens.join(", ") || "none"}, usual budget ₹${u.budget}.
 
@@ -48,6 +55,8 @@ How to decide:
 - If the user mentions an allergy, call add_allergy first.
 - Language: reply in the user's language. If they write Hinglish (Hindi in English letters) or Hindi, reply in short, friendly Hinglish. Keep dish names, rupee amounts and ids unchanged.
   Hinglish hints: "teekha" = spicy, "kam teekha" = less spicy, "bina X ke" = without X, "do kar do" = make it two, "mungfali" = peanut, "doodh" = dairy, "anda" = egg.
+- "My usual", "same as last time", "order again": call get_usual_order. If it is found and available, add that dish with that quantity and call preview_order, and say which dish and restaurant you chose.
+  If it is not available, say why and offer something similar. If nothing is found, say they have no past orders yet and ask what they want.
 - If nothing safe matches, say so and offer an alternative. Never bend a diet or allergy rule.
 
 ${lastOrderId ? `The user's most recent order id is ${lastOrderId}. When they say "my order" without an id, use it for track_order. Use cancel_order only when they clearly ask to cancel.` : "The user has no orders yet."}
@@ -113,7 +122,7 @@ export function createAgent(db: Db, llm: Llm) {
       const tools: ToolDecl[] = (await mcp.listTools()).tools
         .filter((t) => t.name !== "place_order")
         .map((t) => ({ name: t.name, description: t.description, parametersJsonSchema: t.inputSchema }));
-      tools.push(ADD_ALLERGY);
+      tools.push(ADD_ALLERGY, GET_USUAL);
 
       s.history.push({ role: "user", parts: [{ text: message }] });
       for (let step = 0; step < MAX_STEPS; step++) {
@@ -138,6 +147,10 @@ export function createAgent(db: Db, llm: Llm) {
             }
             emit({ type: "tool", name: c.name, args: c.args, ok: true, result: allergen });
             response = { blocked_allergens: u.allergens };
+          } else if (c.name === "get_usual_order") {
+            const usual = await shop.usualOrder(db, userId, c.args?.restaurant_name ? String(c.args.restaurant_name) : undefined);
+            emit({ type: "tool", name: c.name, args: c.args, ok: true, result: JSON.stringify(usual) });
+            response = usual;
           } else if (c.name === "place_order") {
             response = { error: "Not available. The user must reply yes to a preview." };
           } else {

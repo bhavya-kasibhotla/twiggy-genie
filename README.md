@@ -121,10 +121,18 @@ Notes on the numbers:
 
 ## Tests
 
-`npm test` runs 21 tests with Node's test runner: auth, the full MCP flow through a real MCP client, allergen and diet traps,
+`npm test` runs 24 tests with Node's test runner: auth, the full MCP flow through a real MCP client, allergen and diet traps,
 closed restaurants, injected descriptions, confirmation reuse, expiry, cart changes after preview, cross-user isolation,
-the ₹2,000 rule, schema checks, the live order-status stream (including who may watch it), and the Genie agent's confirmation handling with a scripted model.
+the ₹2,000 rule, the "usual order" rule and its privacy and re-checks, schema checks, the live order-status stream (including who may watch it), and the Genie agent's confirmation handling with a scripted model.
 The end-to-end tests also pass against real Postgres (`TEST_DATABASE_URL=postgres://...`).
+
+## Preference memory ("your usual")
+
+Genie learns from your past orders. After you have ordered, a "↻ Your usual: 2 × Paneer Tikka from Spice Hub" button appears above the chat box, and
+saying "order my usual", "same as last time" or "my usual from Meghana's" makes Genie add it and show a preview as usual.
+- The rule is simple and explainable: your most-ordered restaurant (cancelled orders do not count), its dish that appears in the most orders, and the quantity you took most often.
+- It is checked again before use, against your current allergies and diet and whether the restaurant is open, and Genie is told if it is no longer available.
+- It is a Genie-side tool plus `GET /api/usual`. The 8 MCP tools are unchanged.
 
 ## Bonus features
 
@@ -141,7 +149,6 @@ A spoken "yes" goes through the same strict yes check as a typed one.
 
 ## What is not built
 
-- Preference memory from past orders ("your usual").
 - Group orders and time-of-day suggestions.
 - A screen to edit your profile after signing up (it is set at signup).
 - Genie's conversation state is held in memory on one server, so a restart clears it.

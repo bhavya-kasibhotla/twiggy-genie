@@ -55,3 +55,30 @@ export function statusAt(createdAt: Date, etaMinutes: number, now = Date.now(), 
   const elapsed = (now - createdAt.getTime()) / minuteMs;
   return [...STAGES].reverse().find(([at]) => elapsed >= at * etaMinutes)?.[1] ?? "PLACED";
 }
+
+export interface PastOrder { restaurant_id: string; restaurant: string; items: { dish_id: string; name: string; qty: number }[] }
+/**
+ * The user's "usual", from past orders listed newest first: their most-ordered restaurant (ties go to the more recent one),
+ * and there the dish that appears in the most orders, with the quantity they most often took. Optional restaurant name filter.
+ */
+export function pickUsual(orders: PastOrder[], hint?: string) {
+  const list = hint ? orders.filter((o) => o.restaurant.toLowerCase().includes(hint.toLowerCase())) : orders;
+  if (!list.length) return null;
+  const byRestaurant = new Map<string, PastOrder[]>();
+  for (const o of list) byRestaurant.set(o.restaurant_id, [...(byRestaurant.get(o.restaurant_id) ?? []), o]);
+  let best: PastOrder[] = [];
+  for (const group of byRestaurant.values()) if (group.length > best.length) best = group; // strict ">" keeps ties with the more recent
+  const dishes = new Map<string, { name: string; qtys: number[] }>();
+  for (const o of best) for (const i of o.items) {
+    const d = dishes.get(i.dish_id) ?? { name: i.name, qtys: [] };
+    d.qtys.push(i.qty); dishes.set(i.dish_id, d);
+  }
+  let top: [string, { name: string; qtys: number[] }] | undefined;
+  for (const entry of dishes) if (!top || entry[1].qtys.length > top[1].qtys.length) top = entry;
+  if (!top) return null;
+  const count = new Map<number, number>();
+  for (const q of top[1].qtys) count.set(q, (count.get(q) ?? 0) + 1);
+  let quantity = top[1].qtys[0]; // newest first, so ties favour the most recent quantity
+  for (const [q, c] of count) if (c > (count.get(quantity) ?? 0)) quantity = q;
+  return { restaurant_id: best[0].restaurant_id, restaurant: best[0].restaurant, dish_id: top[0], name: top[1].name, quantity, times_ordered: top[1].qtys.length };
+}

@@ -154,3 +154,29 @@ test("order status is pushed live until delivery, and only to its owner", async 
     assert.deepEqual(seen, ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]);
   } finally { delete process.env.SIM_MINUTE_MS; }
 });
+
+test("usual order: learned from past orders, private to the user, re-checked before use", async () => {
+  const call = await client();
+  const usual = async (token: string) => (await (await fetch(`${base}/api/usual`, { headers: { authorization: `Bearer ${token}` } })).json()) as any;
+  assert.deepEqual(await usual(call.token), { found: false });
+
+  const dish = await dishWhere(SAFE);
+  for (let i = 0; i < 2; i++) {
+    await call("add_to_cart", { dish_id: dish, quantity: 2 });
+    await call("place_order", { confirmation_id: (await call("preview_order")).data.confirmation_id });
+  }
+  const mine = await usual(call.token);
+  assert.equal(mine.dish_id, dish);
+  assert.equal(mine.quantity, 2);
+  assert.equal(mine.times_ordered, 2);
+  assert.equal(mine.available, true);
+  assert.deepEqual(await usual((await client()).token), { found: false }); // another user sees nothing of it
+
+  // If the restaurant closes, the usual is reported as unavailable, with a reason.
+  await db.q("update restaurants set is_open=false where id=$1", [mine.restaurant_id]);
+  try {
+    const closed = await usual(call.token);
+    assert.equal(closed.available, false);
+    assert.match(closed.reason, /closed/);
+  } finally { await db.q("update restaurants set is_open=true where id=$1", [mine.restaurant_id]); }
+});

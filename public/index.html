@@ -22,6 +22,7 @@
   .steps li.done { color:var(--ink) } .steps li.now { color:var(--accent); font-weight:600 }
   #mic { background:var(--card); color:var(--ink); border:1px solid var(--line) } #mic.on { background:#ffe8d9; border-color:var(--accent) }
   .voice { display:flex; gap:12px; align-items:center; margin-top:6px; font-size:13px; color:var(--mute) } .voice select { padding:4px 8px }
+  #usual button { background:var(--card); color:var(--accent); border:1px dashed var(--accent); margin-top:8px }
   [hidden] { display:none !important }
 </style>
 <header><h1>Twiggy Genie</h1><button id="out" hidden>Log out</button></header>
@@ -43,6 +44,7 @@
 <main id="app" hidden>
   <section>
     <div id="log" aria-live="polite"></div>
+    <div id="usual" hidden></div>
     <form class="send"><input id="text" placeholder="Something spicy under ₹300, no peanuts" autocomplete="off" required><button id="sendBtn">Send</button><button type="button" id="mic" title="Speak your order" aria-label="Speak your order" hidden>🎤</button></form>
     <div class="voice" id="voice" hidden><label><input type="checkbox" id="speak"> Read replies aloud</label>
       <select id="lang" aria-label="Voice language"><option value="en-IN">English</option><option value="hi-IN">Hindi / Hinglish</option></select></div>
@@ -65,7 +67,21 @@ const headers = () => ({ "content-type": "application/json", authorization: "Bea
 
 function show() {
   $("auth").hidden = !!token; $("app").hidden = $("out").hidden = !token;
-  if (token) refreshCart();
+  if (token) { refreshCart(); loadUsual(); }
+}
+// "Your usual" suggestion from past orders. One tap sends "order my usual".
+async function loadUsual() {
+  const box = $("usual"); box.replaceChildren(); box.hidden = true;
+  try {
+    const res = await fetch("/api/usual", { headers: headers() });
+    if (!res.ok) return;
+    const u = await res.json();
+    if (!u.found || !u.available) return;
+    const b = add(box, "button", `↻ Your usual: ${u.quantity} × ${u.name} from ${u.restaurant}`);
+    b.type = "button";
+    b.onclick = () => { box.hidden = true; send("order my usual"); };
+    box.hidden = false;
+  } catch {}
 }
 async function refreshCart() {
   const res = await fetch("/api/cart", { headers: headers() });
@@ -196,7 +212,7 @@ async function send(message) {
         scroll();
       }
     }
-  } finally { button.disabled = false; refreshCart(); scroll(); speak(said); }
+  } finally { button.disabled = false; refreshCart(); scroll(); speak(said); loadUsual(); }
 }
 document.querySelector("form.send").onsubmit = (e) => {
   e.preventDefault();

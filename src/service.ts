@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Db, Query } from "./db.ts";
-import { CONFIRMATION_TTL_MS, HIGH_VALUE_LIMIT, distanceKm, etaMins, isOpen, statusAt, violation } from "./rules.ts";
+import { CONFIRMATION_TTL_MS, HIGH_VALUE_LIMIT, distanceKm, etaMins, isOpen, pickUsual, statusAt, violation } from "./rules.ts";
 
 /** An expected refusal, safe to show to the user or the agent. */
 export class Refusal extends Error {}
@@ -162,3 +162,16 @@ export const cancelOrder = (db: Db, userId: number, orderId: string) => db.tx(as
   await q("update orders set cancelled_at=now() where id=$1", [o.id]);
   return { ...orderView(o), status: "CANCELLED" };
 });
+
+/** The user's usual order, re-checked against today's rules (their allergies, diet and opening state may have changed). */
+export async function usualOrder(db: Db, userId: number, restaurantName?: string) {
+  const u = await getUser(db.q, userId);
+  const rows = await db.q(
+    `select o.restaurant_id, r.name restaurant, o.items from orders o join restaurants r on r.id=o.restaurant_id
+     where o.user_id=$1 and o.cancelled_at is null order by o.created_at desc limit 50`, [userId]);
+  const pick = pickUsual(rows.map((r) => ({ ...r, items: typeof r.items === "string" ? JSON.parse(r.items) : r.items })), restaurantName);
+  if (!pick) return { found: false as const };
+  const [d] = await db.q("select d.*, r.is_open, r.open_hours from dishes d join restaurants r on r.id=d.restaurant_id where d.id=$1", [pick.dish_id]);
+  const reason = !d ? "no longer on the menu" : violation(d, u) ?? (isOpen(d) ? null : "the restaurant is closed right now");
+  return { found: true as const, available: !reason, ...pick, ...(reason ? { reason } : {}) };
+}

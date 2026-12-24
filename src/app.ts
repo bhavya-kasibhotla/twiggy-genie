@@ -92,6 +92,7 @@ export function buildApp(db: Db, llm: Llm = gemini) {
   const id = (req: express.Request) => String(req.params.id);
   app.get("/api/restaurants", authed((u, req) => shop.searchRestaurants(db, u, parse(filters, req.query))));
   app.get("/api/restaurants/:id/menu", authed((u, req) => shop.getMenu(db, u, id(req))));
+  app.get("/api/usual", authed((u) => shop.usualOrder(db, u)));
   app.get("/api/cart", authed((u) => shop.viewCart(db, u)));
   app.put("/api/cart", authed((u, req) => {
     const b = parse(z.object({ dish_id: z.string(), quantity: z.number().int().min(0).max(20) }), req.body);

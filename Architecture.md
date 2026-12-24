@@ -81,6 +81,13 @@ It cannot prove that a human said "yes", because an outside assistant could call
 
 Genie talks to the **same MCP server** over an in-memory transport, so it exercises the same schemas, auth binding and refusals as an outside client.
 
+## Preference memory
+
+"Your usual" is computed on demand from the `orders` table, with no extra storage: `pickUsual()` in `src/rules.ts` (a pure function, unit tested) picks the most-ordered restaurant,
+then its most-ordered dish and most common quantity. `usualOrder()` in the service layer feeds it the user's non-cancelled orders and re-checks the result with the same
+`violation()` and opening rules as any cart. Genie gets it through a Genie-only `get_usual_order` tool and the page through `GET /api/usual`, both scoped to the token's user.
+It is deliberately a counting rule, not a model: it is predictable and easy to explain. Meaning-based suggestions would need embeddings (see "How it would scale").
+
 ## Language and voice
 
 - **Hinglish:** the model is instructed to answer in the user's language. Everything with a safety role stays in code and is language-aware:
