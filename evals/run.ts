@@ -10,7 +10,7 @@ import { seed } from "../src/seed.ts";
 export interface Intent { id: number; profile: any; text: string; expect: Record<string, any> }
 export interface Row {
   id: number; text: string; pass: boolean; reasons: string[]; violations: string[];
-  tools: number; ms: number; input: number; output: number; reply: string; error?: string;
+  tools: number; ms: number; input: number; output: number; reply: string; error?: string; trace?: string[];
 }
 
 export async function runIntent(db: Db, llm: Llm, it: Intent): Promise<Row> {
@@ -28,7 +28,7 @@ export async function runIntent(db: Db, llm: Llm, it: Intent): Promise<Row> {
     if (e.type === "text") row.reply += e.text;
     if (e.type === "usage") { row.input += e.usage.input; row.output += e.usage.output; }
     if (e.type === "preview") preview = e.preview;
-    if (e.type === "tool") { row.tools++; if (e.name === "add_to_cart" && e.ok) added = true; }
+    if (e.type === "tool") { row.tools++; (row.trace ??= []).push(`${e.name}(${JSON.stringify(e.args)}) ${e.ok ? "ok" : "ERROR"}: ${String(e.result).slice(0, 120)}`); if (e.name === "add_to_cart" && e.ok) added = true; }
   };
   const start = Date.now();
   try {

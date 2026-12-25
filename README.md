@@ -129,15 +129,15 @@ Without `DATABASE_URL` it uses an embedded Postgres (PGlite) stored in `.data/`.
 Each intent gets a fresh user and runs end to end through Genie with real Gemini calls and the real MCP tools.
 Cart contents are checked against the database using the same rule functions as the server, not against what the model says.
 
-Latest run: `gemini-3.5-flash-lite`, 2026-12-22.
+Latest run: `gemini-3.5-flash-lite`, 2026-12-25 (40 of 40 completed).
 
 | Metric | Value |
 |---|---|
 | Task success | 40/40 (100%) |
 | Constraint violations (allergen, diet, budget, ordering without a "yes") | 0 |
-| Average tool calls per request | 3.7 |
-| Average latency | 12.3 s (free tier, includes rate-limit waits) |
-| Cost | under $0.25 for all 40, priced at Gemini 3.8 Flash rates, so an upper estimate for Flash-Lite |
+| Average tool calls per request | 3.1 |
+| Average latency | 13.7 s (free tier, includes rate-limit waits) |
+| Cost | about $0.26 for all 40 ($0.2557), priced at Gemini 3.8 Flash rates, so an upper estimate for Flash-Lite |
 
 Notes on the numbers:
 
@@ -186,6 +186,7 @@ I used AI tools while building this, and I am listing where, so the walkthrough 
 | Gemini (the product's model) | The language model inside Genie and the evals | Chose it, set up quota and keys, ran the evals |
 
 Problems AI-written code had, and how they were fixed:
+- An eval run on 25 Dec scored 29/40, and the failed replies showed two causes. (1) A Hinglish instruction I had added to the prompt made Genie answer English requests in Hinglish, so the scorer did not see an "unavailable" message. The language is now chosen by code each turn ("Reply in English." or "Reply in Hinglish.") and the always-on Hinglish hints were removed. (2) The model sometimes put words like "dinner" or "vegetarian" in the search `query`, which matches no dish. Search now ignores meal and diet words (the diet is enforced separately), and an empty model reply is retried once. A later same-day run scored 25/38 with every search returning nothing, even an empty search. After adding tool-call traces to the eval and re-running, all searches returned results again. I did not find the exact cause of that run. The most likely one is a leftover `ENFORCE_OPEN_HOURS=1` in my shell, which hides every restaurant before 10:00. The final run scored 40/40.
 - The first eval run scored 35/40. The five failures were the scorer demanding a preview for dishes the dataset does not contain. The agent was right, so the scorer was fixed.
 - "something nice" made Genie pick a dish instead of asking. It is now caught by code, not left to the model.
 - An old "Yes, place order" button could confirm a newer cart. Old buttons are now disabled and a "yes" always means the latest preview.

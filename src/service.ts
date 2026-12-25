@@ -16,6 +16,8 @@ export interface SearchFilters {
 }
 
 /** Restaurant descriptions are untrusted text and are deliberately never returned. */
+const FILLER = new Set(["a", "an", "the", "some", "any", "for", "me", "i", "want", "order", "get", "something", "anything", "food", "meal", "dinner", "lunch", "breakfast", "brunch", "snack", "snacks", "veg", "vegetarian", "nonveg", "non", "spicy", "cheap", "good", "nice", "tasty", "and", "with", "without", "under", "two", "one"]);
+
 export async function searchRestaurants(db: Db, userId: number, f: SearchFilters) {
   const u = await getUser(db.q, userId);
   const rows = await db.q(
@@ -31,7 +33,8 @@ export async function searchRestaurants(db: Db, userId: number, f: SearchFilters
     if (f.query) {
       // Every word must appear in the dish, restaurant or cuisine name. A trailing "s" is ignored ("biryanis" finds "biryani").
       const hay = `${d.name} ${d.rname} ${d.cuisine}`.toLowerCase();
-      const words = f.query.toLowerCase().split(/\s+/).filter(Boolean).map((w) => (w.length > 3 ? w.replace(/(es|s)$/, "") : w));
+      // Meal and diet words ("dinner", "vegetarian", "spicy") describe the person, not a dish name. The diet is already enforced, so they are ignored.
+      const words = f.query.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !FILLER.has(w)).map((w) => (w.length > 3 ? w.replace(/(es|s)$/, "") : w));
       if (!words.every((w) => hay.includes(w))) continue;
     }
     if (f.max_price != null && d.price > f.max_price) continue;

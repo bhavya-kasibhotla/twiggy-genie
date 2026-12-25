@@ -43,7 +43,7 @@ const GET_USUAL: ToolDecl = {
   parametersJsonSchema: { type: "object", properties: { restaurant_name: { type: "string" } } },
 };
 
-const systemPrompt = (u: any, lastOrderId?: string) => `You are Genie, Twiggy's food ordering assistant.
+const systemPrompt = (u: any, hi: boolean, lastOrderId?: string) => `You are Genie, Twiggy's food ordering assistant.
 User: city ${u.city}, diet ${u.diet}, allergies ${u.allergens.join(", ") || "none"}, usual budget ₹${u.budget}.
 
 How to decide:
@@ -53,8 +53,8 @@ How to decide:
 - "For two" means quantity 2. "Make it two" refers to the item already in the cart.
 - To swap an item, set its quantity to 0 and add the new one, then preview again.
 - If the user mentions an allergy, call add_allergy first.
-- Language: reply in the user's language. If they write Hinglish (Hindi in English letters) or Hindi, reply in short, friendly Hinglish. Keep dish names, rupee amounts and ids unchanged.
-  Hinglish hints: "teekha" = spicy, "kam teekha" = less spicy, "bina X ke" = without X, "do kar do" = make it two, "mungfali" = peanut, "doodh" = dairy, "anda" = egg.
+- Language: ${hi ? "The user writes Hinglish. Reply in short, friendly Hinglish (Hindi in English letters). Keep dish names, rupee amounts and ids unchanged." : "Reply in English."}
+- In search_restaurants, "query" is only for a dish or restaurant name. Never put words like dinner, lunch, vegetarian, spicy or cheap in it; use veg_only, max_price, min_spice or leave it out.
 - "My usual", "same as last time", "order again": call get_usual_order. If it is found and available, add that dish with that quantity and call preview_order, and say which dish and restaurant you chose.
   If it is not available, say why and offer something similar. If nothing is found, say they have no past orders yet and ask what they want.
 - If nothing safe matches, say so and offer an alternative. Never bend a diet or allergy rule.
@@ -128,8 +128,18 @@ export function createAgent(db: Db, llm: Llm) {
       for (let step = 0; step < MAX_STEPS; step++) {
         const [u] = await db.q("select * from users where id=$1", [userId]);
         const [last] = await db.q("select id from orders where user_id=$1 order by created_at desc limit 1", [userId]);
-        const { parts, usage } = await llm(systemPrompt(u, last?.id), s.history, tools, (text) => emit({ type: "text", text }));
+        let { parts, usage } = await llm(systemPrompt(u, hi, last?.id), s.history, tools, (text) => emit({ type: "text", text }));
         emit({ type: "usage", usage });
+        // The model sometimes returns nothing at all. Try once more, then say something rather than stay silent.
+        if (!parts.some((p) => p.text || p.functionCall)) {
+          ({ parts, usage } = await llm(systemPrompt(u, hi, last?.id), s.history, tools, (text) => emit({ type: "text", text })));
+          emit({ type: "usage", usage });
+          if (!parts.some((p) => p.text || p.functionCall)) {
+            const msg = hi ? "Maaf kijiye, main samajh nahi paaya. Kya aap dobara bata sakte hain?" : "Sorry, I didn't get that. Could you say it again?";
+            emit({ type: "text", text: msg });
+            parts = [{ text: msg }];
+          }
+        }
         s.history.push({ role: "model", parts });
         const calls = parts.flatMap((p) => (p.functionCall ? [p.functionCall] : []));
         if (!calls.length) return trim(s);
