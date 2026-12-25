@@ -125,28 +125,88 @@
     {
       "id": 11,
       "text": "make it two",
-      "pass": false,
+      "pass": true,
       "reasons": [],
       "violations": [],
       "tools": 0,
-      "ms": 0,
-      "input": 0,
-      "output": 0,
-      "reply": "",
-      "error": "fetch failed"
+      "ms": 4882,
+      "input": 1144,
+      "output": 28,
+      "reply": "Aapke cart mein abhi kuch nahi hai! Kya aapko koi specific khana order karna hai ya usual order mangwana hai?"
     },
     {
       "id": 12,
       "text": "egg fried rice please",
-      "pass": false,
+      "pass": true,
       "reasons": [],
       "violations": [],
-      "tools": 0,
-      "ms": 0,
-      "input": 0,
-      "output": 0,
-      "reply": "",
-      "error": "fetch failed"
+      "tools": 4,
+      "ms": 6477,
+      "input": 6926,
+      "output": 131,
+      "reply": "Schezwan Fried Rice (Regular) from Urban Point 120 (₹277, ETA 30 mins). Note: egg fried rice isn't available due to your egg allergy, so I picked a safe fried rice instead. Reply \"yes\" to confirm!"
+    },
+    {
+      "id": 13,
+      "text": "a dessert under 150",
+      "pass": true,
+      "reasons": [],
+      "violations": [],
+      "tools": 3,
+      "ms": 12147,
+      "input": 10180,
+      "output": 96,
+      "reply": "Gulab Jamun (Special) from Biryani Express 31 for ₹124 (ETA 38 mins). Reply \"yes\" to place order."
+    },
+    {
+      "id": 14,
+      "text": "a vegetarian dinner without dairy under 350",
+      "pass": true,
+      "reasons": [],
+      "violations": [],
+      "tools": 3,
+      "ms": 6097,
+      "input": 10303,
+      "output": 94,
+      "reply": "Masala Cafe 68 se Veg Dum Biryani (₹231). Kya yeh order place kar dein? (Reply \"yes\" to confirm)"
+    },
+    {
+      "id": 15,
+      "text": "chicken biryani for two",
+      "pass": false,
+      "reasons": [
+        "nothing matches in the data, but Genie did not clearly say so"
+      ],
+      "violations": [],
+      "tools": 4,
+      "ms": 7577,
+      "input": 9184,
+      "output": 112,
+      "reply": "[no matching dish] Sorry, chicken biryani available nahi hai abhi. Kya aap Chicken Kathi Roll ya Rogan Josh try karna chahenge?"
+    },
+    {
+      "id": 16,
+      "text": "jain food, gluten free",
+      "pass": true,
+      "reasons": [],
+      "violations": [],
+      "tools": 5,
+      "ms": 7926,
+      "input": 18110,
+      "output": 135,
+      "reply": "Quinoa Salad from Biryani Hub 70 (Total: ₹338, ETA: 48 mins). Reply \"yes\" to place order."
+    },
+    {
+      "id": 17,
+      "text": "chinese food, I am allergic to soy",
+      "pass": true,
+      "reasons": [],
+      "violations": [],
+      "tools": 5,
+      "ms": 7934,
+      "input": 9137,
+      "output": 123,
+      "reply": "Sorry, yahan Chinese food available nahi hai. Would you like to try North Indian or Street Food instead?"
     }
   ]
 }

@@ -10,6 +10,28 @@ Built solo for India AI Open, Round 2 (AI Engineer, Build).
 The free Render instance sleeps after about 15 minutes idle. The first request after that can take up to a minute
 (and may show a 502 while it wakes up). Open the site once, then retry.
 
+## Feature status
+
+| Item | Status |
+|---|---|
+| M1 Auth and profile (sign up, log in, address, diet, allergies, budget, edit profile) | Done |
+| M2 Commerce API (filters, ETA, menus, carts, order lifecycle simulator, closed restaurants) | Done |
+| M3 MCP server (8 tools, typed schemas, per-user bearer auth, confirmation flow) | Done, tested with MCP Inspector on the live link |
+| M4 Genie agent (multi-turn, one clarifying question, preview then "yes") | Done |
+| M5 Guardrails in code (allergen, diet, ₹2,000, hidden instructions) | Done |
+| M6 Evals (40 intents, success, violations, tool calls, latency, cost) | Done, results below |
+| G1 Streaming and tool-call trace | Done |
+| G2 Preference memory ("your usual") | Done |
+| G3 Live order tracking in chat | Done |
+| Bonus: voice ordering | Done (browser speech APIs, Chrome and Edge) |
+| Bonus: Hinglish | Done |
+| Bonus: group orders, time-of-day suggestions | Not built |
+
+## Test logins
+
+- **Fresh test user for MCP or API tests:** `POST /api/eval/token` (see "Get a test token" below). No password needed.
+- **Demo account for the web app:** sign up on the live site with any email and a password of 8+ characters, pick a city, diet and allergies. Add a few orders to see "Your usual".
+
 ## What is in it
 
 | Piece | What it does |
@@ -153,6 +175,26 @@ A spoken "yes" goes through the same strict yes check as a typed one.
 - Code handles the safety-critical parts: `haan`, `haan ji`, `kar do`, `theek hai` count as a yes (and `haan lekin ...` does not), vague requests like `kuch acha` get a clarifying question,
   and the "ask again above ₹2,000" and "order placed" messages come out in Hinglish. Hindi allergen words (`mungfali`, `doodh`, `anda`, ...) map to the dataset's allergens.
 - Not covered: the 40 eval intents are English, so the model's Hinglish replies are tested by hand, not by the eval script. The code-written parts are unit tested.
+
+## AI usage log
+
+I used AI tools while building this, and I am listing where, so the walkthrough can start from it.
+
+| Tool | Used for | What I did myself |
+|---|---|---|
+| Claude (chat and agent session) | Wrote most of the TypeScript: schema, rules, service layer, MCP server, Genie agent, web page, tests and the eval script | Chose the design with it, ran every command and test, deployed to Neon and Render, tested in MCP Inspector and the live chat, reported bugs, read the code |
+| Gemini (the product's model) | The language model inside Genie and the evals | Chose it, set up quota and keys, ran the evals |
+
+Problems AI-written code had, and how they were fixed:
+- The first eval run scored 35/40. The five failures were the scorer demanding a preview for dishes the dataset does not contain. The agent was right, so the scorer was fixed.
+- "something nice" made Genie pick a dish instead of asking. It is now caught by code, not left to the model.
+- An old "Yes, place order" button could confirm a newer cart. Old buttons are now disabled and a "yes" always means the latest preview.
+- The web page failed to load on Windows because of how a file path was built. Fixed with `fileURLToPath`.
+- MCP Inspector warned about "string or null" fields in tool output schemas. They were changed to plain strings.
+- Order status stages ignored the ETA (an order with "29 minutes" was delivered at 8). Stages now follow each order's ETA.
+- One live-tracking test was flaky because of timing. It now sets the order's clock and ETA explicitly.
+
+I review each change by reading the diff and running `npm test`.
 
 ## What is not built
 

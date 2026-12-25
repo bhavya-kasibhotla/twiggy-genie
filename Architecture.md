@@ -38,6 +38,18 @@ The REST API, the MCP tools and Genie all call the same functions, so a rule enf
 
 ## Data model
 
+| Table | Columns that matter | Notes |
+|---|---|---|
+| `users` | id, email (unique), password_hash, address, city, lat, lng, diet, allergens (json), budget | One row per account. Test users made by `/api/eval/token` are ordinary users. |
+| `tokens` | token_hash (primary key), user_id | Only the SHA-256 of a token is stored. |
+| `restaurants` | id, name, city, cuisine, rating, lat, lng, is_open, open_hours, description | Seeded from the dataset. `description` is never sent to a model or a client. |
+| `dishes` | id, restaurant_id, name, price, food_type, jain, spice, allergens (json), prep_mins, rating | Seeded from the dataset, ids unchanged. |
+| `cart_items` | (user_id, dish_id) primary key, qty | A cart belongs to one user and one restaurant at a time. |
+| `confirmations` | id, user_id, cart_hash, total, expires_at, used_at | Written by `preview_order`, consumed once by `place_order`. |
+| `orders` | id, user_id, restaurant_id, items (json), total, eta_mins, created_at, cancelled_at | Status is derived, not stored. |
+
+Relations: a user has many cart items, confirmations and orders. A restaurant has many dishes. Every query that touches carts, confirmations or orders is filtered by the user from the token.
+
 `users`, `tokens`, `restaurants`, `dishes`, `cart_items`, `confirmations`, `orders`.
 
 - A cart row is `(user_id, dish_id, qty)`, so every cart belongs to exactly one user.
