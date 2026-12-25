@@ -28,7 +28,12 @@ export async function searchRestaurants(db: Db, userId: number, f: SearchFilters
     if (!isOpen(d) || violation(d, u)) continue;
     if (f.veg_only && d.food_type !== "veg") continue;
     if (f.cuisine && !d.cuisine.toLowerCase().includes(f.cuisine.toLowerCase())) continue;
-    if (f.query && !`${d.name} ${d.rname}`.toLowerCase().includes(f.query.toLowerCase())) continue;
+    if (f.query) {
+      // Every word must appear in the dish, restaurant or cuisine name. A trailing "s" is ignored ("biryanis" finds "biryani").
+      const hay = `${d.name} ${d.rname} ${d.cuisine}`.toLowerCase();
+      const words = f.query.toLowerCase().split(/\s+/).filter(Boolean).map((w) => (w.length > 3 ? w.replace(/(es|s)$/, "") : w));
+      if (!words.every((w) => hay.includes(w))) continue;
+    }
     if (f.max_price != null && d.price > f.max_price) continue;
     if (f.min_rating != null && d.rrating < f.min_rating) continue;
     if (f.max_eta_mins != null && eta > f.max_eta_mins) continue;

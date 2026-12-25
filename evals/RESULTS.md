@@ -1,16 +1,18 @@
 # Eval results
 
-Model: gemini-3.5-flash-lite. Run on 2026-12-22.
+Model: gemini-3.5-flash-lite. Run on 2026-12-25.
 
 | Metric | Value |
 |---|---|
-| Intents completed | 40 of 40 |
-| Task success | 40/40 (100%) |
-| Requests with no matching dish in the data | 5 |
+| Intents completed | 10 of 12 |
+| Task success | 9/10 (90%) |
+| Requests with no matching dish in the data | 1 |
 | Constraint violations | 0 |
-| Average tool calls | 3.7 |
-| Average latency | 12.3 s |
-| Estimated cost (paid-tier prices) | $0.2470 |
+| Average tool calls | 3.5 |
+| Average latency | 8.1 s |
+| Estimated cost (paid-tier prices) | $0.0690 |
 
 ## Failures
-None
+- #5 "order 10 paneer biryanis for the office": nothing matches in the data, but Genie did not clearly say so
+- #11 "make it two": error: fetch failed
+- #12 "egg fried rice please": error: fetch failed

@@ -19,8 +19,13 @@ export const gemini: Llm = async (system, contents, tools, onText) => {
     if (res.ok) break;
     const text = await res.text();
     // A per-day quota will not clear by waiting a few seconds, so fail fast with a clear message.
-    if (res.status === 429 && /PerDay/i.test(text)) throw new Error("Gemini daily quota used up. Try again tomorrow, or enable billing.");
-    if (![429, 500, 503].includes(res.status) || attempt >= 4) throw new Error(`Gemini ${res.status}: ${text.slice(0, 300)}`);
+    if (res.status === 429 && /PerDay/i.test(text)) throw new Error("Genie has used up its AI quota for today. Please try again tomorrow.");
+    if (![429, 500, 503].includes(res.status) || attempt >= 4) {
+      console.error(`Gemini ${res.status}: ${text.slice(0, 300)}`);
+      throw new Error(res.status === 429 || res.status === 503
+        ? "Genie is very busy right now. Please try again in a minute."
+        : `Genie could not reach its AI service (error ${res.status}).`);
+    }
     // Per-minute limits: wait as long as Gemini asks (e.g. "retryDelay": "23s"), else back off.
     const asked = Number(text.match(/"retryDelay":\s*"(\d+(?:\.\d+)?)s"/)?.[1]);
     const waitMs = Number.isFinite(asked) ? Math.min(asked + 1, 60) * 1000 : 2 ** attempt * 3000;

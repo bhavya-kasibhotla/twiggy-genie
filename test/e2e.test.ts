@@ -180,3 +180,49 @@ test("usual order: learned from past orders, private to the user, re-checked bef
     assert.match(closed.reason, /closed/);
   } finally { await db.q("update restaurants set is_open=true where id=$1", [mine.restaurant_id]); }
 });
+
+const api = (token: string, method: string, path: string, body?: object) =>
+  fetch(`${base}${path}`, { method, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body && JSON.stringify(body) });
+
+test("profile can be read and edited, and edits change what the server allows", async () => {
+  const call = await client("nonveg", []);
+  assert.equal((await fetch(`${base}/api/profile`)).status, 401);
+  const before = await (await api(call.token, "GET", "/api/profile")).json() as any;
+  assert.equal(before.diet, "nonveg");
+
+  const res = await api(call.token, "PUT", "/api/profile", { diet: "veg", allergens: ["mungfali"], budget: 300, address: "12 Test Road" });
+  const after = await res.json() as any;
+  assert.equal(res.status, 200);
+  assert.deepEqual([after.diet, after.allergens, after.budget, after.address], ["veg", ["peanut"], 300, "12 Test Road"]);
+
+  // the new diet and allergy are enforced straight away
+  const add = async (cond: string) => (await call("add_to_cart", { dish_id: await dishWhere(cond), quantity: 1 })).error!;
+  assert.match(await add("d.food_type='nonveg' and not d.allergens ? 'peanut' and r.is_open"), /vegetarian/);
+  assert.match(await add("d.allergens ? 'peanut' and d.food_type='veg' and r.is_open"), /allergen/);
+
+  assert.equal((await api(call.token, "PUT", "/api/profile", { diet: "vegan" })).status, 422);
+  // moving city moves the default location with it
+  await api(call.token, "PUT", "/api/profile", { city: "Mumbai" });
+  const [u] = await db.q("select lat from users order by id desc limit 1"); // this test's user is the newest one
+  assert.ok(Math.abs(u.lat - 19) < 1.5);
+});
+
+test("search matches every word and ignores a plural s", async () => {
+  const call = await client("nonveg", []);
+  const [d] = await db.q(`select d.id, d.name from dishes d join restaurants r on r.id=d.restaurant_id
+    where r.city='Bengaluru' and r.is_open and d.name ~ '^[A-Za-z]+ [A-Za-z]+ [A-Za-z]+$' order by d.id limit 1`);
+  const found = (await call("search_restaurants", { query: `${d.name}s` })).data.restaurants;
+  assert.ok(found.flatMap((r: any) => r.dishes).some((x: any) => x.id === d.id), d.name);
+  assert.equal((await call("search_restaurants", { query: "zzzz nonexistent" })).data.restaurants.length, 0);
+});
+
+test("repeated wrong logins are slowed down", async () => {
+  const email = `nobody-${Date.now()}@twiggy.test`;
+  const codes: number[] = [];
+  for (let i = 0; i < 12; i++) {
+    codes.push((await fetch(`${base}/api/login`, { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email, password: "wrong-password" }) })).status);
+  }
+  assert.deepEqual(codes.slice(0, 10), Array(10).fill(401));
+  assert.equal(codes[11], 429);
+});

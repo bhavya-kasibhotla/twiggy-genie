@@ -10,6 +10,7 @@ import { createAgent } from "./agent.ts";
 import { gemini, type Llm } from "./llm.ts";
 import * as shop from "./service.ts";
 import { normalizeAllergen } from "./rules.ts";
+import { rateLimit } from "./limit.ts";
 
 const profile = z.object({
   diet: z.enum(["veg", "jain", "eggetarian", "nonveg"]),
@@ -24,6 +25,7 @@ const signup = profile.extend({
 
 export function buildApp(db: Db, llm: Llm = gemini) {
   const app = express();
+  app.set("trust proxy", 1); // behind Render's proxy, so req.ip is the real client
   app.use(express.json({ limit: "100kb" }));
   app.use(express.static(fileURLToPath(new URL("../public", import.meta.url))));
   const chat = createAgent(db, llm);
@@ -38,6 +40,13 @@ export function buildApp(db: Db, llm: Llm = gemini) {
        u.diet, JSON.stringify(u.allergens.map(normalizeAllergen)), u.budget]);
     return row?.id as number | undefined;
   }
+
+  // Slow down password guessing and bulk signups. The test-token and MCP endpoints are deliberately not limited.
+  const perIp = (req: express.Request) => req.ip ?? "unknown";
+  app.use("/api/login", rateLimit(10, 60_000, perIp));
+  app.use("/api/signup", rateLimit(20, 60_000, perIp));
+  // Chat spends paid or quota-limited model calls, so each user gets a fair share.
+  app.use("/api/chat", rateLimit(20, 60_000, (req) => req.headers.authorization ?? perIp(req)));
 
   app.post("/api/signup", async (req, res) => {
     const body = signup.safeParse(req.body);
@@ -92,6 +101,26 @@ export function buildApp(db: Db, llm: Llm = gemini) {
   const id = (req: express.Request) => String(req.params.id);
   app.get("/api/restaurants", authed((u, req) => shop.searchRestaurants(db, u, parse(filters, req.query))));
   app.get("/api/restaurants/:id/menu", authed((u, req) => shop.getMenu(db, u, id(req))));
+  const profilePatch = z.object({
+    address: z.string().max(300), city: z.string().min(1).max(60), diet: z.enum(["veg", "jain", "eggetarian", "nonveg"]),
+    allergens: z.array(z.string().max(40)).max(20), budget: z.number().int().positive().max(100000),
+  }).partial();
+  const readProfile = async (userId: number) =>
+    (await db.q("select email, address, city, diet, allergens, budget from users where id=$1", [userId]))[0];
+  app.get("/api/profile", authed((u) => readProfile(u)));
+  app.put("/api/profile", authed(async (u, req) => {
+    const patch = parse(profilePatch, req.body);
+    const cur = (await db.q("select * from users where id=$1", [u]))[0];
+    let { lat, lng } = cur;
+    if (patch.city && patch.city.toLowerCase() !== cur.city.toLowerCase()) {
+      const [mid] = await db.q("select avg(lat) lat, avg(lng) lng from restaurants where lower(city)=lower($1)", [patch.city]);
+      lat = mid.lat; lng = mid.lng; // a new city means a new default location
+    }
+    const allergens = (patch.allergens ?? cur.allergens).map(normalizeAllergen);
+    await db.q("update users set address=$2, city=$3, diet=$4, allergens=$5, budget=$6, lat=$7, lng=$8 where id=$1",
+      [u, patch.address ?? cur.address, patch.city ?? cur.city, patch.diet ?? cur.diet, JSON.stringify(allergens), patch.budget ?? cur.budget, lat, lng]);
+    return readProfile(u);
+  }));
   app.get("/api/usual", authed((u) => shop.usualOrder(db, u)));
   app.get("/api/cart", authed((u) => shop.viewCart(db, u)));
   app.put("/api/cart", authed((u, req) => {

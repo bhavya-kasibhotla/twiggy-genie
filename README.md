@@ -65,6 +65,13 @@ The simulator follows each order's own ETA: it is accepted at 10% of the ETA, pr
 
 No tool takes a user id. The user comes from the token, so one user cannot read or change another user's cart or orders.
 
+## Profile and API limits
+
+- Profile: `GET /api/profile` and `PUT /api/profile` (address, city, diet, allergies, default budget). The page has a "Your profile" panel. Edits apply at once to search, carts and orders; allergy words such as `mungfali` are normalised.
+- Search: every word of `query` must appear in the dish, restaurant or cuisine name, and a plural "s" is ignored.
+- Rate limits (per minute): 10 logins and 20 signups per IP, 20 chat messages per user. `/api/eval/token` and `/mcp` are not limited. A limited request gets `429` with `Retry-After`.
+- If Gemini's quota runs out, Genie says it is busy and to try again, rather than showing a raw error.
+
 ## Guardrails (enforced in code)
 
 | Rule | Where |
@@ -121,9 +128,9 @@ Notes on the numbers:
 
 ## Tests
 
-`npm test` runs 24 tests with Node's test runner: auth, the full MCP flow through a real MCP client, allergen and diet traps,
+`npm test` runs 28 tests with Node's test runner: auth, the full MCP flow through a real MCP client, allergen and diet traps,
 closed restaurants, injected descriptions, confirmation reuse, expiry, cart changes after preview, cross-user isolation,
-the ₹2,000 rule, the "usual order" rule and its privacy and re-checks, schema checks, the live order-status stream (including who may watch it), and the Genie agent's confirmation handling with a scripted model.
+the ₹2,000 rule, the "usual order" rule and its privacy and re-checks, profile edits taking effect at once, search matching, login rate limiting, schema checks, the live order-status stream (including who may watch it), and the Genie agent's confirmation handling with a scripted model.
 The end-to-end tests also pass against real Postgres (`TEST_DATABASE_URL=postgres://...`).
 
 ## Preference memory ("your usual")
@@ -150,5 +157,4 @@ A spoken "yes" goes through the same strict yes check as a typed one.
 ## What is not built
 
 - Group orders and time-of-day suggestions.
-- A screen to edit your profile after signing up (it is set at signup).
 - Genie's conversation state is held in memory on one server, so a restart clears it.

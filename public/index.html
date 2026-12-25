@@ -49,7 +49,16 @@
     <div class="voice" id="voice" hidden><label><input type="checkbox" id="speak"> Read replies aloud</label>
       <select id="lang" aria-label="Voice language"><option value="en-IN">English</option><option value="hi-IN">Hindi / Hinglish</option></select></div>
   </section>
-  <aside><strong>Your cart</strong><div id="cart"></div></aside>
+  <aside><strong>Your cart</strong><div id="cart"></div>
+    <details id="prof" style="margin-top:14px"><summary><strong>Your profile</strong></summary>
+      <form id="profile" style="display:grid;gap:8px;margin-top:8px">
+        <input id="p_address" placeholder="Delivery address" aria-label="Delivery address">
+        <select id="p_city" aria-label="City"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select>
+        <select id="p_diet" aria-label="Diet"><option value="veg">Vegetarian</option><option value="nonveg">Non-veg</option><option value="eggetarian">Eggetarian</option><option value="jain">Jain</option></select>
+        <input id="p_allergens" placeholder="Allergies, e.g. peanut, dairy" aria-label="Allergies">
+        <input id="p_budget" type="number" min="1" aria-label="Default budget in rupees">
+        <button>Save profile</button><p id="p_msg" role="status"></p>
+      </form></details></aside>
 </main>
 
 <script>
@@ -67,8 +76,25 @@ const headers = () => ({ "content-type": "application/json", authorization: "Bea
 
 function show() {
   $("auth").hidden = !!token; $("app").hidden = $("out").hidden = !token;
-  if (token) { refreshCart(); loadUsual(); }
+  if (token) { refreshCart(); loadUsual(); loadProfile(); }
 }
+// Profile: address, city, diet, allergies and default budget. Changes apply to the next search, cart change and order.
+async function loadProfile() {
+  const res = await fetch("/api/profile", { headers: headers() });
+  if (!res.ok) return;
+  const p = await res.json();
+  $("p_address").value = p.address; $("p_city").value = p.city; $("p_diet").value = p.diet;
+  $("p_allergens").value = p.allergens.join(", "); $("p_budget").value = p.budget;
+}
+$("profile").onsubmit = async (e) => {
+  e.preventDefault();
+  const res = await fetch("/api/profile", { method: "PUT", headers: headers(), body: JSON.stringify({
+    address: $("p_address").value, city: $("p_city").value, diet: $("p_diet").value, budget: Number($("p_budget").value),
+    allergens: $("p_allergens").value.split(",").map((a) => a.trim()).filter(Boolean),
+  }) });
+  $("p_msg").textContent = res.ok ? "Saved." : "Could not save. Please check the fields.";
+  if (res.ok) { loadProfile(); refreshCart(); loadUsual(); }
+};
 // "Your usual" suggestion from past orders. One tap sends "order my usual".
 async function loadUsual() {
   const box = $("usual"); box.replaceChildren(); box.hidden = true;

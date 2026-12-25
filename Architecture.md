@@ -109,13 +109,14 @@ It is deliberately a counting rule, not a model: it is predictable and easy to e
 - Passwords: scrypt with a random salt. Tokens: random, stored only as hashes.
 - Per-user isolation: tools take no user id; every query is scoped by the user from the token. Order lookups include `user_id`.
 - Input validation with zod on every route and tool.
+- Login and signup are rate limited per IP, and chat per user, to slow password guessing and protect the model quota.
 
 ## Trade-offs and limits
 
 - **One database.** Postgres is enough for 3,000 dishes and gives the transactions the order flow needs.
 - **Genie session state is in memory** (history, pending confirmation). It is simple, but a restart or a second server instance loses it.
   Fix when scaling: keep it in Redis with a TTL.
-- **No rate limiting** on the API yet.
+- **Rate limiting** is a simple in-memory limiter (`src/limit.ts`) on login, signup and chat. It is per server process, so with several instances it would move to Redis.
 - **Distance** uses straight-line distance, not roads. Address text is stored but not geocoded.
 - **Free hosting** sleeps when idle, so the first request can be slow.
 - The eval scorer is a heuristic for some intents (see README).
